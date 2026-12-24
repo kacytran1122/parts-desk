@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 
 from partsdesk.domain import Visibility
 from partsdesk.vision.images import decode_image, encode_png
-from partsdesk.vision.ocr import confident, read_lines
+from partsdesk.vision.ocr import MIN_CONFIDENCE, confident, read_lines
 from partsdesk.vision.template import (ANCHORS, BLOCK_7_DESCRIPTION, BLOCK_8_PART, BLOCK_10_SERIAL,
                                        FOOTER_EVIDENCE, FOOTER_FRAME, FOOTER_REFERENCE,
                                        FOOTER_REFERENCE_TEXT, FOOTER_SECTION, MARKER_SIZE,
@@ -22,6 +23,20 @@ BLANK_INK_RATIO = 0.002
 HEADING = re.compile(r"USER[IL]NSTALLER[A-Z]?RESPONSIBILITIES")
 
 
+class BlockReading(NamedTuple):
+    """One printed block: its text when it was readable, and always its pixels."""
+
+    text: str | None
+    confidence: float | None
+    crop_png: bytes
+
+
+class CertificateBlocks(NamedTuple):
+    description: BlockReading
+    part: BlockReading
+    serial: BlockReading
+
+
 @dataclass(frozen=True)
 class CertificateReading:
     visibility: Visibility
@@ -31,6 +46,8 @@ class CertificateReading:
     description: str | None
     observations: tuple[str, ...]
     crop_png: bytes | None
+    blocks: CertificateBlocks | None = None
+    footer_confidence: float | None = None  # only when the expected heading was read
 
 
 def _marker_targets(x: int, y: int) -> list[tuple[int, int]]:
@@ -71,12 +88,13 @@ def crop(image: np.ndarray, box: Box, pad: int = 0) -> np.ndarray:
     return cv2.copyMakeBorder(region, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
 
 
-def read_block(page: np.ndarray, box: Box, pattern: str) -> str | None:
-    for text in confident(read_lines(crop(page, box, pad=12))):
-        match = re.search(pattern, text.upper().strip())
+def read_block(page: np.ndarray, box: Box, pattern: str) -> BlockReading:
+    region = crop(page, box, pad=12)
+    for text, score in read_lines(region):
+        match = re.search(pattern, text.upper().strip()) if score >= MIN_CONFIDENCE else None
         if match:
-            return match[1].strip()
-    return None
+            return BlockReading(match[1].strip(), score, encode_png(region))
+    return BlockReading(None, None, encode_png(region))
 
 
 def _retake(reason: str, crop_png: bytes | None = None) -> CertificateReading:
@@ -93,19 +111,25 @@ def read_certificate(data: bytes) -> CertificateReading:
                          for text in confident(read_lines(reference)))
     if not reference_read or cv2.Laplacian(reference, cv2.CV_64F).var() < MIN_REFERENCE_SHARPNESS:
         return _retake("The footer reference is unreadable. Retake with less glare or blur.", evidence)
-    description = read_block(page, BLOCK_7_DESCRIPTION, r"^7\s*DESCRIPTION\s*:?\s*(.+)$")
-    part = read_block(page, BLOCK_8_PART, r"^8\s*PART\s*NUMBER\s*:?\s*([A-Z0-9]{5,18})$")
-    serial = read_block(page, BLOCK_10_SERIAL, r"^10\s*SERIAL\s*NUMBER\s*:?\s*([0-9]{5})$")
+    blocks = CertificateBlocks(
+        read_block(page, BLOCK_7_DESCRIPTION, r"^7\s*DESCRIPTION\s*:?\s*(.+)$"),
+        read_block(page, BLOCK_8_PART, r"^8\s*PART\s*NUMBER\s*:?\s*([A-Z0-9]{5,18})$"),
+        read_block(page, BLOCK_10_SERIAL, r"^10\s*SERIAL\s*NUMBER\s*:?\s*([0-9]{5})$"),
+    )
     section = crop(page, FOOTER_SECTION)
-    observations = confident(read_lines(crop(page, FOOTER_SECTION, pad=18)))
+    footer_lines = read_lines(crop(page, FOOTER_SECTION, pad=18))
+    observations = confident(footer_lines)
     letters = re.sub(r"[^A-Z]", "", "".join(observations).upper())
     blank = float(np.mean(cv2.cvtColor(section, cv2.COLOR_BGR2GRAY) < INK_LEVEL)) < BLANK_INK_RATIO
+    confidence = None
     if HEADING.search(letters):
         visibility, reason = Visibility.PRESENT, "The expected section heading was read in the footer."
+        confidence = min(score for _, score in footer_lines if score >= MIN_CONFIDENCE)
     elif blank:
         visibility, reason = (Visibility.MISSING,
                               "The expected section area is in frame and blank. The footer reference was readable.")
     else:
         visibility, reason = (Visibility.UNRESOLVED,
                               "The footer has marks the reader could not verify. Inspect the crop or retake.")
-    return CertificateReading(visibility, reason, part, serial, description, observations, evidence)
+    return CertificateReading(visibility, reason, blocks.part.text, blocks.serial.text, blocks.description.text,
+                              observations, evidence, blocks, confidence)
