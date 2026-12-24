@@ -8,9 +8,10 @@ from __future__ import annotations
 import logging
 import os
 import re
+import socket
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Timer
 from typing import Any
 
 import psycopg
@@ -30,6 +31,7 @@ KEEPALIVE = {"keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count"
 LOCAL = {"", "localhost", "127.0.0.1", "::1"}
 LIMITS = {"statement_timeout": "20s", "lock_timeout": "15s",
           "idle_in_transaction_session_timeout": "30s"}  # so a server that vanished does not block the queue
+DEADLINE = 60  # seconds; the database keeps to the limits above, but whatever is between us may just fall silent
 LOST = (psycopg.OperationalError, errors.IdleInTransactionSessionTimeout)
 # SQLite counts its rows by itself. The photos are files there.
 ONLY_HERE = """
@@ -96,6 +98,19 @@ class _Queries:
             self.execute(query, values)
 
 
+@contextmanager
+def _deadline(connection: psycopg.Connection) -> Iterator[None]:
+    """Hangs up when the work takes too long, which ends the wait for an answer with an error."""
+    with socket.socket(fileno=os.dup(connection.fileno())) as line:  # ours, so it cannot be somebody else's by then
+        timer = Timer(DEADLINE, line.shutdown, (socket.SHUT_RDWR,))
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        finally:
+            timer.cancel()
+
+
 def _create_tables(connection: psycopg.Connection[DictRow], schema: str) -> None:
     """Changes nothing when they are up to date, so the server also starts while the database only allows reading."""
     version = sha256(TABLES.encode())
@@ -127,10 +142,12 @@ class PostgresDatabase:
         except psycopg.Error as error:
             raise DatabaseSetupError(f"The database cannot be used: {error}") from None
 
-    def _connect(self) -> psycopg.Connection[DictRow]:
-        connection = psycopg.connect(**self._options, autocommit=True, prepare_threshold=None, row_factory=dict_row)
-        connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED  # sees what the one before it has changed
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[psycopg.Connection[DictRow]]:
+        with psycopg.connect(**self._options, autocommit=True, prepare_threshold=None,
+                             row_factory=dict_row) as connection, _deadline(connection):
+            connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED  # sees what the one before it changed
+            yield connection
 
     def transaction(self, alone: bool = True) -> AbstractContextManager[Connection]:
         """`alone` waits for all others that are, like SQLite does. Photos never change, so they need not wait."""
