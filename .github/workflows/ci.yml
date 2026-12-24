@@ -45,3 +45,26 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
       - run: uv sync --locked
       - run: uv run --no-sync pytest --cov
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag parts-desk:ci .
+      - name: Refuse to start without an operator token
+        run: |
+          if docker run --rm parts-desk:ci; then echo "The container started without a token."; exit 1; fi
+      - name: Walk one inspection through the container, with the CPU and memory it gets on Azure
+        run: |
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          export PARTS_DESK_OPS_TOKEN
+          docker run --detach --name desk --cpus 1 --memory 2g --publish 127.0.0.1:8000:8000 \
+            --env PARTS_DESK_OPS_TOKEN parts-desk:ci
+          python3 scripts/check_deployment.py http://127.0.0.1:8000
+          docker stats --no-stream desk
+          docker image inspect --format 'Image size: {{.Size}} bytes' parts-desk:ci
+      - if: failure()
+        run: docker logs desk
