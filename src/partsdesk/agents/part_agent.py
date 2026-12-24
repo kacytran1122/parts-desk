@@ -28,27 +28,40 @@ def _other_parts(number: int) -> tuple[AgentFinding, ...]:
                          str(number)),)
 
 
-def _data_plate(item: SeenObject | None) -> AgentFinding:
+def _data_plate(item: SeenObject | None, every_tag_was_read: bool) -> AgentFinding:
     if item is None:
         return AgentFinding(Agent.PART, Subject.DATA_PLATE, "No data plate was found. Many small parts have none.",
                             MODEL_NAME)
-    return _seen(Subject.DATA_PLATE, item, "Something that looks like a data plate was found. Its text was not read.")
+    doubt = "" if every_tag_was_read else " It may be a paper tag, because not every tag was read."
+    return _seen(Subject.DATA_PLATE, item,
+                 f"Something that looks like a data plate was found. Its text was not read.{doubt}")
 
 
 def _tag(reading: PartReading) -> AgentFinding:
-    crop = EvidenceCrop.of(reading.tag_png) if reading.tag_png else None
-    # The QR pattern allows only letters and digits, so these two values are safe to repeat.
-    tags = sorted({(item.tag.part, item.tag.serial) for item in reading.tags})
-    if not tags:
+    if not reading.tags:
         return AgentFinding(Agent.PART, Subject.PART_TAG, "No readable part tag is in the photo.", QR_READER)
+    crop, tags = EvidenceCrop.of(reading.tag_png), [item.tag for item in reading.tags]
+    # The QR pattern allows only letters and digits, so these two values are safe to repeat.
+    lines = tuple(f"{tag.part} / {tag.serial}" for tag in tags)
     if len(tags) > 1:
-        return AgentFinding(Agent.PART, Subject.PART_TAG, "The photo shows tags for different parts.", QR_READER,
-                            crop=crop, text=tuple(f"{part} / {serial}" for part, serial in tags))
-    ((part, serial),) = tags
-    return AgentFinding(Agent.PART, Subject.PART_TAG, f"The tag in the photo reads part {part}, serial {serial}.",
-                        QR_READER, f"{part} / {serial}", crop=crop)
+        return AgentFinding(Agent.PART, Subject.PART_TAG, f"The photo shows tags for {len(tags)} different parts.",
+                            QR_READER, crop=crop, text=lines)
+    return AgentFinding(Agent.PART, Subject.PART_TAG,
+                        f"The tag in the photo reads part {tags[0].part}, serial {tags[0].serial}.", QR_READER,
+                        lines[0], crop=crop)
+
+
+def _unread_codes(reading: PartReading) -> tuple[AgentFinding, ...]:
+    number = reading.unread_codes
+    if not number:
+        return ()
+    return (AgentFinding(Agent.PART, Subject.UNREAD_CODES,
+                         f"{number} code{'' if number == 1 else 's'} in the photo could not be read.", QR_READER,
+                         str(number), crop=EvidenceCrop.of(reading.unread_png)),)
 
 
 def report(reading: PartReading) -> tuple[AgentFinding, ...]:
     """Always the part, its plate and the tag, also when they were not found."""
-    return _part(reading.part), *_other_parts(reading.other_parts), _data_plate(reading.plate), _tag(reading)
+    every_tag_was_read = bool(reading.tags) and not reading.unread_codes
+    return (_part(reading.part), *_other_parts(reading.other_parts), _data_plate(reading.plate, every_tag_was_read),
+            _tag(reading), *_unread_codes(reading))

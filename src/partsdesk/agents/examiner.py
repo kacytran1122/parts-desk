@@ -56,7 +56,6 @@ class Examiner:
         if self._read_part is None:
             raise PartPhotosUnavailable("This server has no part model, so it cannot check part photos.")
         reading = self._read_part(photo)
-        findings, tags = part_agent.report(reading), {item.tag for item in reading.tags}
-        (tag,) = tags if len(tags) == 1 else (None,)
+        findings, tag = part_agent.report(reading), reading.tags[0].tag if len(reading.tags) == 1 else None
         return Examination(Identifiers(tag.part, tag.serial) if tag else Identifiers(None, None), findings[0].claim,
                            crop_png=reading.part.crop_png if reading.part else None, findings=findings)
