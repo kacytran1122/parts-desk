@@ -1,4 +1,4 @@
-"""Deterministic inspection state machine. Call lifecycle is tracked separately."""
+"""Deterministic inspection state machine."""
 from __future__ import annotations
 
 from enum import StrEnum
