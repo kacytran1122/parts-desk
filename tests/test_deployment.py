@@ -10,7 +10,8 @@ from partsdesk.config import MIN_TOKEN_LENGTH, Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 AZURE = "deploy/azure/main.bicep"
-DEPLOYMENTS = ("Dockerfile", "deploy/start.sh", AZURE, "deploy/azure/README.md", "render.yaml", ".env.example")
+DEPLOYMENTS = ("Dockerfile", "deploy/start.sh", AZURE, "deploy/azure/README.md", "render.yaml", ".env.example",
+               "README.md")
 
 
 class Names(dict[str, str]):
@@ -44,7 +45,7 @@ def number(pattern: str, name: str) -> int:
 
 @pytest.mark.parametrize("name", DEPLOYMENTS)
 def test_a_deployment_uses_only_settings_that_the_app_reads(name: str, settings: set[str]) -> None:
-    used = set(re.findall(r"PARTS_DESK_[A-Z_]+", text_of(name)))
+    used = set(re.findall(r"PARTS_DESK_[A-Z_]+", text_of(name))) - {"PARTS_DESK_TEST_DATABASE_URL"}  # for tests only
     assert used and used <= settings
 
 
