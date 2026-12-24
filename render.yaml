@@ -1,4 +1,4 @@
-# Persistent media process. Do not scale replicas/workers above one.
+# One persistent process. Do not scale replicas or workers above one: rate limits live in memory.
 # Deploying this blueprint creates a paid service and disk; review Render's quote.
 services:
   - type: web
@@ -18,6 +18,3 @@ services:
         generateValue: true
       - key: PARTS_DESK_DATA_DIR
         value: /var/data
-      # Bootstrap without calling anyone; enable only after credentials are entered.
-      - key: PARTS_DESK_LIVE
-        value: "0"

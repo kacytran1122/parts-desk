@@ -1,9 +1,8 @@
 import pytest
 
-from partsdesk.domain import (CallStatus, CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers,
-                              InboundPhoto, Result, ReviewStatus, Stage)
-from partsdesk.service import (DuplicateEvent, InspectionService, NotFound, StaleCapture,
-                               SupersededRequest, WorkflowError)
+from partsdesk.domain import (CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers, Result,
+                              ReviewStatus, Stage)
+from partsdesk.service import InspectionService, NotFound, StaleCapture, WorkflowError
 from partsdesk.vision.images import CaptureError
 
 TAG, CERT = CaptureKind.TAG, CaptureKind.CERTIFICATE
@@ -115,63 +114,6 @@ def test_unknown_inspection(service):
         service.snapshot("nope")
 
 
-def test_inbound_photo_requires_armed_window_and_is_deduplicated(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    photo = InboundPhoto("evt_1", phone, clock() + 5, "att_1")
-    assert service.claim_inbound(photo, phone) is None  # nothing armed yet
-    service.expect_photo(key, CERT)
-    claim = service.claim_inbound(photo, phone)
-    assert claim is not None and claim.inspection_id == key and claim.kind is CERT
-    assert service.claim_inbound(InboundPhoto("evt_2", "+15559999", clock() + 5, "a"), phone) is None
-    snap = service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-    assert snap.inspection.stage is Stage.CONFIRMING_CERTIFICATE
-    with pytest.raises(DuplicateEvent):
-        service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-
-
-def test_inbound_photo_sent_before_arming_or_after_expiry_is_ignored(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    assert service.claim_inbound(InboundPhoto("evt_old", phone, clock() - 31, "a"), phone) is None
-    assert service.claim_inbound(InboundPhoto("evt_skew", phone, clock() - 10, "a"), phone) is not None
-    clock.advance(601)
-    assert service.claim_inbound(InboundPhoto("evt_late", phone, clock(), "a"), phone) is None
-
-
-def test_unreadable_inbound_event_can_be_marked_seen(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    photo = InboundPhoto("evt_bad", phone, clock() + 1, "a")
-    assert service.claim_inbound(photo, phone) is not None
-    service.mark_inbound_seen("evt_bad")
-    service.mark_inbound_seen("evt_bad")  # idempotent
-    with pytest.raises(DuplicateEvent):
-        service.claim_inbound(photo, phone)
-
-
-def test_rearming_supersedes_an_in_flight_claim(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    claim = service.claim_inbound(InboundPhoto("evt_1", phone, clock() + 1, "a"), phone)
-    service.expect_photo(key, CERT)
-    with pytest.raises(SupersededRequest):
-        service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-
-
-def test_call_status_is_tracked_without_changing_stage(service, fixture_bytes):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    snap = service.update_call(key, CallStatus.CONNECTED, "call connected", call_id="c1", room_id="r1")
-    snap = service.update_call(key, CallStatus.ENDED, "caller hung up")
-    assert snap.inspection.stage is Stage.AWAITING_CERTIFICATE
-    assert (snap.inspection.call_status, snap.inspection.call_id, snap.inspection.room_id) == (
-        CallStatus.ENDED, "c1", "r1")
-    assert snap.confirmed(TAG) is not None  # confirmed evidence survives hangup
-
-
 def test_events_after_supports_reconnect(service, fixture_bytes):
     snap = confirmed_tag(service, fixture_bytes)
     later = service.events_after(snap.inspection.id, after=1)
@@ -182,4 +124,4 @@ def test_close_blocks_further_work(service, fixture_bytes):
     key = confirmed_tag(service, fixture_bytes).inspection.id
     assert service.close(key).inspection.stage is Stage.CLOSED
     with pytest.raises(WorkflowError):
-        service.expect_photo(key, CERT)
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)

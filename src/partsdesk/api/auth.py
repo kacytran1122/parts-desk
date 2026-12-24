@@ -1,4 +1,4 @@
-"""Operator authentication. Only the signed Chert webhook is reachable without it.
+"""Operator authentication for every inspection route.
 
 Without a token, only a direct localhost drill is trusted: the socket peer and the Host
 header must both be local and no proxy headers may be present (defeats DNS rebinding and
@@ -19,7 +19,7 @@ FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-rea
 
 
 def _local_drill(request: Request, settings: Settings) -> bool:
-    return (not settings.live and not settings.ops_token and request.client is not None
+    return (not settings.ops_token and request.client is not None
             and request.client.host in LOCAL_PEERS and request.url.hostname in LOCAL_HOSTNAMES
             and not any(name in request.headers for name in FORWARDING_HEADERS))
 

@@ -30,17 +30,8 @@ jobs:
       - run: uvx ruff@0.15.2 check src tests scripts
 
   test:
-    name: test (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: live calls not installed
-            extras: ""
-          - name: live calls installed
-            extras: "--extra facetime"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +42,6 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends espeak-ng libgl1 libglib2.0-0
-      - run: uv sync --locked ${{ matrix.extras }}
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - run: uv sync --locked
       - run: uv run --no-sync pytest --cov

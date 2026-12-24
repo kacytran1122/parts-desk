@@ -1,1 +1,1 @@
-"""Ways photos and camera frames reach the inspection service."""
+"""Ways photos reach the inspection service."""

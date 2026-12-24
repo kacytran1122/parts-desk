@@ -1,29 +1,18 @@
-import json
-import time
-from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from partsdesk.api.app import create_app
 from partsdesk.config import Settings
-from partsdesk.inputs.live_call.chert.webhook import sign
 
 TOKEN = "test-operator-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 FIXTURES = Path(__file__).resolve().parents[1] / "src/partsdesk/static/fixtures"
-PHONE = "+15550100"
-LIVE = {"PARTS_DESK_LIVE": "1", "PARTS_DESK_TEST_PHONE": PHONE, "CHERT_API_KEY": "k",
-        "CHERT_WEBHOOK_SECRET": "whsec", "CHERT_TENANT": "tenant", "CHERT_PROJECT_ID": "p",
-        "CHERT_PROJECT_KEY": "pk", "CHERT_FACETIME_LINE_ID": "line", "LIVEKIT_URL": "wss://lk",
-        "LIVEKIT_API_KEY": "a", "LIVEKIT_API_SECRET": "b"}
 
 
-def make_client(tmp_path: Path, env: dict | None = None, transport: httpx.MockTransport | None = None):
-    settings = Settings.from_env({"PARTS_DESK_DATA_DIR": str(tmp_path), "PARTS_DESK_OPS_TOKEN": TOKEN, **(env or {})})
-    app = create_app(settings, http_transport=transport)
+def make_client(tmp_path: Path):
+    app = create_app(Settings.from_env({"PARTS_DESK_DATA_DIR": str(tmp_path), "PARTS_DESK_OPS_TOKEN": TOKEN}))
     return TestClient(app), app
 
 
@@ -67,9 +56,7 @@ def test_local_drill_without_token_allows_same_origin_only(tmp_path: Path) -> No
         assert remote.post("/api/inspections", json={}).status_code == 401
 
 
-def test_live_mode_refuses_to_start_without_a_strong_token(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError):
-        create_app(Settings.from_env({"PARTS_DESK_DATA_DIR": str(tmp_path), **LIVE}))
+def test_app_refuses_to_start_with_a_weak_token(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         create_app(Settings.from_env({"PARTS_DESK_DATA_DIR": str(tmp_path), "PARTS_DESK_OPS_TOKEN": "short"}))
 
@@ -145,72 +132,13 @@ def test_retake_returns_to_capture_stage(tmp_path: Path) -> None:
         assert body["stage"] == "awaiting_tag" and body["pending"] is None
 
 
-def test_live_only_routes_are_unavailable_in_drill_mode(tmp_path: Path) -> None:
+def test_health_is_public_but_configuration_is_private(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     with client:
-        key = post(client, "/api/inspections").json()["id"]
-        assert post(client, f"/api/inspections/{key}/facetime").status_code == 503
-        assert post(client, f"/api/inspections/{key}/expect-photo", {"kind": "tag"}).status_code == 503
-        assert client.post("/api/chert/messages", content=b"{}").status_code == 503
-        config = client.get("/api/config", headers=AUTH).json()
-        assert config == {"mode": "drill", "facetime_ready": False, "messaging_ready": False}
-
-
-def signed_webhook(client: TestClient, body: dict, secret: str = "whsec"):
-    raw = json.dumps(body).encode()
-    return client.post("/api/chert/messages", content=raw,
-                       headers={"x-webhook-signature": sign(secret, raw, int(time.time())),
-                                "content-type": "application/json"})
-
-
-def message(event_id: str, sender: str = PHONE) -> dict:
-    sent = datetime.fromtimestamp(time.time() + 1, tz=UTC).isoformat()
-    return {"event_type": "message.received", "event_id": event_id, "partner_id": "tenant",
-            "data": {"chat": {"is_group": False},
-                     "message": {"direction": "inbound", "sender_handle": {"handle": sender}, "sent_at": sent,
-                                 "parts": [{"type": "media", "attachment_id": "att_1"}]}}}
-
-
-def test_signed_imessage_photo_lands_on_the_armed_case(tmp_path: Path) -> None:
-    downloads = []
-
-    def chert(request: httpx.Request) -> httpx.Response:
-        downloads.append(request.headers["authorization"])
-        return httpx.Response(200, headers={"content-type": "image/png"},
-                              content=(FIXTURES / "missing.png").read_bytes())
-
-    client, _ = make_client(tmp_path, LIVE, httpx.MockTransport(chert))
-    with client:
-        key = start_with_confirmed_tag(client)
-        assert signed_webhook(client, message("evt_early")).json() == {"accepted": False}
-        post(client, f"/api/inspections/{key}/expect-photo", {"kind": "certificate"})
-        assert signed_webhook(client, message("evt_1", sender="+15559999")).json() == {"accepted": False}
-        assert signed_webhook(client, message("evt_1"), secret="wrong").status_code == 401
-        assert signed_webhook(client, message("evt_1")).json() == {"accepted": True}
-        assert signed_webhook(client, message("evt_1")).json() == {"accepted": True, "duplicate": True}
-        body = client.get(f"/api/inspections/{key}", headers=AUTH).json()
-        assert body["pending"]["source"] == "chert_imessage" and downloads == ["Bearer k"]
-
-
-def test_facetime_is_refused_on_a_closed_inspection(tmp_path: Path) -> None:
-    client, _ = make_client(tmp_path, LIVE)
-    with client:
-        key = post(client, "/api/inspections").json()["id"]
-        post(client, f"/api/inspections/{key}/close")
-        refused = post(client, f"/api/inspections/{key}/facetime")
-        assert refused.status_code == 409 and "closed" in refused.json()["detail"]
-
-
-def test_capture_tag_from_live_frame(tmp_path: Path) -> None:
-    client, app = make_client(tmp_path, LIVE)
-    with client:
-        key = post(client, "/api/inspections").json()["id"]
-        assert post(client, f"/api/inspections/{key}/capture-tag").status_code == 409
-        assert client.get(f"/api/inspections/{key}/preview", headers=AUTH).status_code == 204
-        app.state.frames.put(key, (FIXTURES / "tag.png").read_bytes())
-        body = post(client, f"/api/inspections/{key}/capture-tag").json()
-        assert body["pending"]["source"] == "facetime_frame" and body["pending"]["raw"]["serial"] == "00482"
-        assert client.get(f"/api/inspections/{key}/preview", headers=AUTH).status_code == 200
+        health = client.get("/healthz")
+        assert health.status_code == 200 and health.json() == {"status": "ok"}
+        assert client.get("/api/config").status_code == 401
+        assert client.get("/api/config", headers=AUTH).json() == {"mode": "drill"}
 
 
 def test_index_has_security_headers(tmp_path: Path) -> None:

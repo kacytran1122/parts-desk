@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS rule_revisions(
 CREATE TABLE IF NOT EXISTS inspections(
   id TEXT PRIMARY KEY, training_case TEXT NOT NULL, stage TEXT NOT NULL, operator TEXT NOT NULL,
   created_at REAL NOT NULL, updated_at REAL NOT NULL, active_capture_id TEXT,
-  call_status TEXT NOT NULL, call_id TEXT, room_id TEXT, last_seq INTEGER NOT NULL DEFAULT 0,
+  last_seq INTEGER NOT NULL DEFAULT 0,
   rule_id TEXT NOT NULL, rule_version INTEGER NOT NULL,
   FOREIGN KEY(rule_id, rule_version) REFERENCES rule_revisions(id, version));
 CREATE TABLE IF NOT EXISTS captures(
@@ -36,10 +36,6 @@ CREATE TABLE IF NOT EXISTS events(
   inspection_id TEXT NOT NULL REFERENCES inspections(id), seq INTEGER NOT NULL, at REAL NOT NULL,
   type TEXT NOT NULL, from_stage TEXT, to_stage TEXT, detail TEXT NOT NULL,
   PRIMARY KEY(inspection_id, seq));
-CREATE TABLE IF NOT EXISTS photo_requests(
-  slot INTEGER PRIMARY KEY CHECK(slot = 1), inspection_id TEXT NOT NULL REFERENCES inspections(id),
-  kind TEXT NOT NULL, armed_at REAL NOT NULL, expires_at REAL NOT NULL, token TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS inbound_events(event_id TEXT PRIMARY KEY, received_at REAL NOT NULL);
 """
 
 

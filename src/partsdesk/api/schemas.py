@@ -27,7 +27,3 @@ class FixtureRequest(Strict):
 class Confirmation(Strict):
     part: str | None = Field(None, max_length=24, pattern=r"^[A-Za-z0-9-]+$")
     serial: str | None = Field(None, max_length=18, pattern=r"^[A-Za-z0-9]+$")
-
-
-class PhotoKind(Strict):
-    kind: CaptureKind

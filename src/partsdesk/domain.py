@@ -32,8 +32,6 @@ class CaptureStatus(StrEnum):
 class CaptureSource(StrEnum):
     FIXTURE = "training_fixture"
     UPLOAD = "inspector_upload"
-    FACETIME = "facetime_frame"
-    IMESSAGE = "chert_imessage"
 
 
 class Visibility(StrEnum):
@@ -41,19 +39,6 @@ class Visibility(StrEnum):
     MISSING = "section_missing"
     UNRESOLVED = "unresolved"
     RETAKE = "retake"
-
-
-class CallStatus(StrEnum):
-    IDLE = "idle"
-    DIALING = "dialing"
-    RINGING = "ringing"
-    CONNECTED = "connected"
-    ENDING = "ending"
-    ENDED = "ended"
-    NO_ANSWER = "no_answer"
-    BUSY = "busy"
-    DECLINED = "declined"
-    FAILED = "failed"
 
 
 class Check(StrEnum):
@@ -158,20 +143,7 @@ class Inspection:
     created_at: float
     updated_at: float
     active_capture_id: str | None
-    call_status: CallStatus
-    call_id: str | None
-    room_id: str | None
     last_seq: int
-
-
-@dataclass(frozen=True)
-class InboundPhoto:
-    """One photo message from an outside channel, already verified by its adapter."""
-
-    event_id: str
-    sender: str
-    sent_at: float
-    attachment_id: str
 
 
 @dataclass(frozen=True)

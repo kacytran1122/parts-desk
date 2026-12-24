@@ -29,7 +29,6 @@
 <div class="body">
 <dl class="fields"><div><dt>Part number</dt><dd id="tag-part">—</dd></div><div><dt>Serial number</dt><dd id="tag-serial">—</dd></div></dl>
 <div class="buttons"><button id="tag">Read training QR</button><button id="tag-upload">Upload tag photo</button></div>
-<div id="call-tools" hidden><div class="buttons"><button id="call">Call by FaceTime</button><button id="capture">Capture visible QR</button><button id="expect-tag">Expect tag iMessage</button></div><img id="camera" alt="Current FaceTime caller frame" hidden></div>
 <input id="tag-file" type="file" accept="image/png,image/jpeg" hidden>
 </div>
 </section>
@@ -38,7 +37,7 @@
 <div class="body">
 <dl class="fields"><div><dt>Part number</dt><dd id="form-part">—</dd></div><div><dt>Serial number</dt><dd id="form-serial">—</dd></div></dl>
 <p id="description"></p>
-<div class="buttons"><button id="photo-upload">Upload certificate</button><button id="expect-photo" hidden>Expect certificate iMessage</button></div>
+<div class="buttons"><button id="photo-upload">Upload certificate</button></div>
 <input id="photo-file" type="file" accept="image/png,image/jpeg" hidden>
 <div class="samples"><label for="variant">Training photo</label><select id="variant"><option value="missing">Matching serial · section missing</option><option value="clean">Matching serial · section present</option><option value="cropped">Footer cropped</option><option value="mismatch">Different serial</option><option value="adversarial">Instruction printed on form</option></select><button id="fixture">Analyze photo</button></div>
 </div>

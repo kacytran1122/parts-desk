@@ -3,19 +3,16 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import (CaptureId, InspectionId, get_live_input, get_service, get_settings,
-                                limit_writes, mode)
+from partsdesk.api.deps import CaptureId, InspectionId, get_service, limit_writes
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
-from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
-from partsdesk.inputs.base import LiveInput
 from partsdesk.inputs.upload import read_upload
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
@@ -26,20 +23,15 @@ router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_oper
 Service = Depends(get_service)
 
 
-def respond(settings: Settings, snapshot: Any) -> dict[str, Any]:
-    return to_json(snapshot, mode(settings))
-
-
 @router.post("", dependencies=[Depends(limit_writes)])
 async def create(body: NewInspection = Body(default_factory=NewInspection), operator: str = Depends(require_operator),
-                 service: InspectionService = Service, settings: Settings = Depends(get_settings)) -> dict:
-    return respond(settings, await run_in_threadpool(service.open_inspection, operator, body.training_case))
+                 service: InspectionService = Service) -> dict:
+    return to_json(await run_in_threadpool(service.open_inspection, operator, body.training_case))
 
 
 @router.get("/{inspection_id}")
-async def read(inspection_id: InspectionId, service: InspectionService = Service,
-               settings: Settings = Depends(get_settings)) -> dict:
-    return respond(settings, await run_in_threadpool(service.snapshot, inspection_id))
+async def read(inspection_id: InspectionId, service: InspectionService = Service) -> dict:
+    return to_json(await run_in_threadpool(service.snapshot, inspection_id))
 
 
 @router.get("/{inspection_id}/events")
@@ -52,55 +44,41 @@ async def events(inspection_id: InspectionId, after: int = Query(0, ge=0),
 
 
 @router.get("/{inspection_id}/report")
-async def export(inspection_id: InspectionId, service: InspectionService = Service,
-                 settings: Settings = Depends(get_settings)) -> JSONResponse:
-    body = {**respond(settings, await run_in_threadpool(service.snapshot, inspection_id)), "exported_at": time.time()}
+async def export(inspection_id: InspectionId, service: InspectionService = Service) -> JSONResponse:
+    body = {**to_json(await run_in_threadpool(service.snapshot, inspection_id)), "exported_at": time.time()}
     return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="parts-desk-{inspection_id}.json"',
                                        "Cache-Control": "no-store"})
 
 
 @router.post("/{inspection_id}/fixtures", dependencies=[Depends(limit_writes)])
-async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: InspectionService = Service,
-                  settings: Settings = Depends(get_settings)) -> dict:
+async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: InspectionService = Service) -> dict:
     data = await run_in_threadpool((FIXTURE_DIR / f"{body.variant}.png").read_bytes)
-    return respond(settings, await run_in_threadpool(service.capture, inspection_id, body.kind, data,
-                                                     CaptureSource.FIXTURE))
+    return to_json(await run_in_threadpool(service.capture, inspection_id, body.kind, data, CaptureSource.FIXTURE))
 
 
 @router.post("/{inspection_id}/uploads/{kind}", dependencies=[Depends(limit_writes)])
 async def upload(inspection_id: InspectionId, kind: CaptureKind, photo: UploadFile = File(...),
-                 service: InspectionService = Service, settings: Settings = Depends(get_settings)) -> dict:
+                 service: InspectionService = Service) -> dict:
     uploaded = await read_upload(photo)
-    return respond(settings, await run_in_threadpool(service.capture, inspection_id, kind, uploaded.data,
-                                                     CaptureSource.UPLOAD))
+    return to_json(await run_in_threadpool(service.capture, inspection_id, kind, uploaded.data, CaptureSource.UPLOAD))
 
 
 @router.post("/{inspection_id}/captures/{capture_id}/confirm", dependencies=[Depends(limit_writes)])
 async def confirm(inspection_id: InspectionId, capture_id: CaptureId,
-                  body: Confirmation = Body(default_factory=Confirmation), service: InspectionService = Service,
-                  settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
+                  body: Confirmation = Body(default_factory=Confirmation),
+                  service: InspectionService = Service) -> dict:
     corrections = Identifiers(body.part, body.serial) if (body.part or body.serial) else None
-    snapshot = await run_in_threadpool(service.confirm, inspection_id, capture_id, corrections)
-    if snapshot.confirmed(CaptureKind.TAG) and snapshot.confirmed(CaptureKind.TAG).id == capture_id:
-        live.tag_confirmed(inspection_id)
-    return respond(settings, snapshot)
+    return to_json(await run_in_threadpool(service.confirm, inspection_id, capture_id, corrections))
 
 
 @router.post("/{inspection_id}/captures/{capture_id}/retake", dependencies=[Depends(limit_writes)])
-async def retake(inspection_id: InspectionId, capture_id: CaptureId, service: InspectionService = Service,
-                 settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
-    snapshot = await run_in_threadpool(service.retake, inspection_id, capture_id)
-    rejected = next(c for c in snapshot.captures if c.id == capture_id)
-    live.retake_requested(inspection_id, rejected.kind)
-    return respond(settings, snapshot)
+async def retake(inspection_id: InspectionId, capture_id: CaptureId, service: InspectionService = Service) -> dict:
+    return to_json(await run_in_threadpool(service.retake, inspection_id, capture_id))
 
 
 @router.post("/{inspection_id}/close", dependencies=[Depends(limit_writes)])
-async def close(inspection_id: InspectionId, service: InspectionService = Service,
-                settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
-    snapshot = await run_in_threadpool(service.close, inspection_id)
-    live.inspection_closed(inspection_id)
-    return respond(settings, snapshot)
+async def close(inspection_id: InspectionId, service: InspectionService = Service) -> dict:
+    return to_json(await run_in_threadpool(service.close, inspection_id))
 
 
 @router.get("/{inspection_id}/captures/{capture_id}/{view}")

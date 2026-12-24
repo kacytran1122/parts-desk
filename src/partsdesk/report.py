@@ -52,13 +52,12 @@ def finding_json(item: Finding) -> dict[str, Any]:
             "values": dict(item.values), "rule": item.rule}
 
 
-def to_json(snapshot: Snapshot, mode: str) -> dict[str, Any]:
+def to_json(snapshot: Snapshot) -> dict[str, Any]:
     item, rule = snapshot.inspection, snapshot.rule
     return {
-        "id": item.id, "mode": mode, "training_case": item.training_case, "stage": item.stage,
+        "id": item.id, "mode": "drill", "training_case": item.training_case, "stage": item.stage,
         "operator": item.operator, "created_at": item.created_at, "updated_at": item.updated_at,
         "review_status": snapshot.review_status,
-        "call": {"status": item.call_status, "call_id": item.call_id, "room_id": item.room_id},
         "pending": capture_json(snapshot.pending()),
         "tag": capture_json(snapshot.confirmed(CaptureKind.TAG)),
         "certificate": capture_json(snapshot.confirmed(CaptureKind.CERTIFICATE)),
