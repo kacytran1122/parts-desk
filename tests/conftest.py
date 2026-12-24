@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
+from storages import storage_in
 
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService
-from partsdesk.storage.evidence import EvidenceStore
+from partsdesk.storage.factory import Storage
 from partsdesk.vision.certificate import CertificateReading, read_certificate
 from partsdesk.vision.images import encode_png
 from partsdesk.vision.ocr import read_lines
@@ -67,11 +68,13 @@ def clock() -> Clock:
     return Clock()
 
 
+@pytest.fixture(params=["files"])
+def storage(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Storage]:
+    """Tests that use it run once for each place where cases can be kept."""
+    with storage_in(request.param, tmp_path) as storage:
+        yield storage
+
+
 @pytest.fixture
-def service(tmp_path: Path, clock: Clock) -> InspectionService:
-    return InspectionService(
-        db_path=tmp_path / "parts-desk.sqlite3",
-        evidence=EvidenceStore(tmp_path / "evidence"),
-        rule=GE_FOOTER_RULE,
-        clock=clock,
-    )
+def service(storage: Storage, clock: Clock) -> InspectionService:
+    return InspectionService(*storage, GE_FOOTER_RULE, clock)

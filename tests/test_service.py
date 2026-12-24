@@ -1,15 +1,22 @@
 import hashlib
 import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
+from storages import kept_photos
 
 from partsdesk.agents.finding import Subject
 from partsdesk.agents.judge import Decision
 from partsdesk.domain import (CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers, Result,
                               ReviewStatus, Stage)
+from partsdesk.config import Settings
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService, NotFound, StaleCapture, WorkflowError
-from partsdesk.storage.evidence import EvidenceStore
+from partsdesk.storage.database import Connection, NoAnswer, StorageUnavailable
+from partsdesk.storage.evidence import EvidenceError
+from partsdesk.storage.factory import Storage, open_storage
 from partsdesk.vision.images import CaptureError
 
 TAG, CERT = CaptureKind.TAG, CaptureKind.CERTIFICATE
@@ -121,6 +128,15 @@ def test_unknown_inspection(service):
         service.snapshot("nope")
 
 
+def test_looking_at_an_inspection_never_waits_for_a_change(service, storage: Storage, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    pending = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    with storage.database.transaction():
+        assert service.snapshot(key).pending() == pending and service.events_after(key, 0)
+        assert service.evidence(key, pending.id, "original") == fixture_bytes("missing")
+        assert service.finding_crop(key, pending.id, Subject.SERIAL_NUMBER)
+
+
 def test_events_after_supports_reconnect(service, fixture_bytes):
     snap = confirmed_tag(service, fixture_bytes)
     later = service.events_after(snap.inspection.id, after=1)
@@ -134,20 +150,62 @@ def test_close_blocks_further_work(service, fixture_bytes):
         service.capture(key, CERT, fixture_bytes("missing"), FIX)
 
 
-def test_a_failed_crop_save_leaves_no_files_behind(service, fixture_bytes, tmp_path, monkeypatch) -> None:
+def failing(problem: Exception) -> Callable[..., None]:
+    def fail(*_: object) -> None:
+        raise problem
+
+    return fail
+
+
+@pytest.mark.parametrize(("step", "problem"), [
+    ("insert_capture", ArithmeticError("a mistake")), ("insert_agent_findings", ArithmeticError("a mistake")),
+    ("replace_findings", StorageUnavailable("full"))])
+def test_a_photo_that_cannot_be_recorded_leaves_nothing_behind(
+        service, storage: Storage, fixture_bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str,
+        problem: Exception) -> None:
     key = confirmed_tag(service, fixture_bytes).inspection.id
-    before = sorted((tmp_path / "evidence").rglob("*.*"))
-    save = service._evidence.save
-
-    def full_disk(inspection_id: str, capture_id: str, name: str, data: bytes):
-        if name == "crop.png":
-            raise OSError("No space left on device")
-        return save(inspection_id, capture_id, name, data)
-
-    monkeypatch.setattr(service._evidence, "save", full_disk)
-    with pytest.raises(OSError):
+    before = service.snapshot(key), kept_photos(storage, tmp_path)
+    monkeypatch.setattr(f"partsdesk.storage.repository.{step}", failing(problem))
+    with pytest.raises(type(problem)):
         service.capture(key, CERT, fixture_bytes("missing"), FIX)
-    assert sorted((tmp_path / "evidence").rglob("*.*")) == before
+    assert (service.snapshot(key), kept_photos(storage, tmp_path)) == before
+
+
+def test_a_photo_stays_when_the_answer_of_the_database_is_lost(
+        service, storage: Storage, fixture_bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The record may be there all the same. Without its photo, nobody could check it."""
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    change = storage.database.transaction
+
+    @contextmanager
+    def answer_lost(**options: bool) -> Iterator[Connection]:
+        with change(**options) as db:
+            yield db
+        if not options:  # the one that stores the photo itself has some
+            raise NoAnswer("The connection broke after the record was stored.")
+
+    with monkeypatch.context() as broken_network:
+        broken_network.setattr(storage.database, "transaction", answer_lost)
+        with pytest.raises(NoAnswer):
+            service.capture(key, CERT, fixture_bytes("missing"), FIX)
+    pending = service.snapshot(key).pending()
+    assert service.evidence(key, pending.id, "original") == fixture_bytes("missing")
+    for finding in pending.agent_findings:
+        assert hashlib.sha256(service.finding_crop(key, pending.id, finding.subject)).hexdigest() == finding.crop.sha256
+
+
+@pytest.mark.parametrize("problem", [EvidenceError("locked"), NoAnswer("gone")])
+def test_a_photo_that_cannot_be_deleted_hides_no_error_and_undoes_nothing(
+        service, storage: Storage, fixture_bytes, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+        problem: Exception) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    waiting = service.capture(key, CERT, fixture_bytes("missing"), FIX).inspection.active_capture_id
+    monkeypatch.setattr(storage.evidence, "delete_all", failing(problem))
+    assert service.retake(key, waiting).inspection.stage is Stage.AWAITING_CERTIFICATE
+    assert "Could not delete evidence" in caplog.text
+    monkeypatch.setattr("partsdesk.storage.repository.insert_capture", failing(ArithmeticError("the first problem")))
+    with pytest.raises(ArithmeticError, match="the first problem"):
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
 
 
 def test_an_inspection_holds_a_limited_number_of_photos(service, fixture_bytes, monkeypatch) -> None:
@@ -182,29 +240,14 @@ def test_a_photo_that_asks_for_a_retake_keeps_the_reason_as_a_finding(service, f
 
 
 @pytest.mark.parametrize("by", ["retake", "newer photo"])
-def test_rejected_readings_keep_their_findings_but_not_their_crops(service, fixture_bytes, tmp_path, by) -> None:
+def test_rejected_readings_keep_their_findings_but_not_their_crops(
+        service, storage: Storage, fixture_bytes, tmp_path: Path, by: str) -> None:
     key = confirmed_tag(service, fixture_bytes).inspection.id
     first = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
     snap = service.retake(key, first.id) if by == "retake" else service.capture(key, CERT, fixture_bytes("clean"), FIX)
     rejected = next(capture for capture in snap.captures if capture.id == first.id)
     assert len(rejected.agent_findings) == 4 and all(finding.crop.ref is None for finding in rejected.agent_findings)
-    assert [path.name for path in (tmp_path / "evidence").rglob(f"{first.id}-*")] == [f"{first.id}-original.png"]
-
-
-def test_a_failed_finding_crop_save_leaves_no_files_behind(service, fixture_bytes, tmp_path, monkeypatch) -> None:
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    before = sorted((tmp_path / "evidence").rglob("*.*"))
-    save = service._evidence.save
-
-    def full_disk(inspection_id: str, capture_id: str, name: str, data: bytes):
-        if name == "serial_number.png":
-            raise OSError("No space left on device")
-        return save(inspection_id, capture_id, name, data)
-
-    monkeypatch.setattr(service._evidence, "save", full_disk)
-    with pytest.raises(OSError):
-        service.capture(key, CERT, fixture_bytes("missing"), FIX)
-    assert sorted((tmp_path / "evidence").rglob("*.*")) == before
+    assert [ref for ref in kept_photos(storage, tmp_path) if first.id in ref] == [f"{key}/{first.id}-original.png"]
 
 
 def test_the_judge_speaks_once_both_papers_are_confirmed(service, fixture_bytes) -> None:
@@ -216,9 +259,10 @@ def test_the_judge_speaks_once_both_papers_are_confirmed(service, fixture_bytes)
     assert [point.subject for point in snap.judgement.disagreements] == [Subject.SERIAL_NUMBER]
 
 
-def test_a_database_from_before_the_agents_still_opens(service, fixture_bytes, tmp_path) -> None:
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    with sqlite3.connect(tmp_path / "parts-desk.sqlite3") as db:
+def test_a_database_from_before_the_agents_still_opens(fixture_bytes, tmp_path: Path) -> None:
+    settings = Settings(tmp_path)
+    key = confirmed_tag(InspectionService(*open_storage(settings), GE_FOOTER_RULE), fixture_bytes).inspection.id
+    with sqlite3.connect(settings.db_path) as db:
         db.execute("DROP TABLE agent_findings")
-    reopened = InspectionService(tmp_path / "parts-desk.sqlite3", EvidenceStore(tmp_path / "evidence"), GE_FOOTER_RULE)
+    reopened = InspectionService(*open_storage(settings), GE_FOOTER_RULE)
     assert reopened.snapshot(key).confirmed(TAG).agent_findings == ()

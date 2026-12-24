@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -19,7 +18,6 @@ from partsdesk.geometry.qr_scale_estimator import QrScaleEstimator
 from partsdesk.inputs.training import read_training_photo
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService
-from partsdesk.storage.evidence import EvidenceStore
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import encode_png
 from partsdesk.vision.part_photo import MAX_CROP_EDGE, PartPhotoReader
@@ -130,10 +128,9 @@ def test_lines_outside_the_photo_do_not_break_the_picture() -> None:
     assert max(picture.shape) == MAX_CROP_EDGE
 
 
-def test_the_size_is_stored_with_its_picture_and_is_not_judged(tmp_path: Path, clock, fixture_bytes) -> None:
+def test_the_size_is_stored_with_its_picture_and_is_not_judged(storage, clock, fixture_bytes) -> None:
     reader = PartPhotoReader(PartDetector(FakeSession(seen("metal cylinder", BUSHING, PHOTO))), QrScaleEstimator())
-    service = InspectionService(tmp_path / "desk.sqlite3", EvidenceStore(tmp_path / "evidence"), GE_FOOTER_RULE, clock,
-                                part_reader=reader)
+    service = InspectionService(*storage, GE_FOOTER_RULE, clock, part_reader=reader)
     key = service.open_inspection("inspector").inspection.id
     for kind, name in ((CaptureKind.TAG, "tag"), (CaptureKind.CERTIFICATE, "missing")):
         photo = service.capture(key, kind, fixture_bytes(name), CaptureSource.FIXTURE)
