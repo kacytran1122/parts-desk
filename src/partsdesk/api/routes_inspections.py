@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -16,9 +16,10 @@ from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
 from partsdesk.inputs.base import LiveInput
+from partsdesk.inputs.upload import read_upload
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
-from partsdesk.vision.images import MAX_BYTES, image_type
+from partsdesk.vision.images import image_type
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "static/fixtures"
 router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_operator)])
@@ -69,10 +70,8 @@ async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: In
 @router.post("/{inspection_id}/uploads/{kind}", dependencies=[Depends(limit_writes)])
 async def upload(inspection_id: InspectionId, kind: CaptureKind, photo: UploadFile = File(...),
                  service: InspectionService = Service, settings: Settings = Depends(get_settings)) -> dict:
-    data = await photo.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise HTTPException(413, "Use a JPEG or PNG under 12 MB.")
-    return respond(settings, await run_in_threadpool(service.capture, inspection_id, kind, data,
+    uploaded = await read_upload(photo)
+    return respond(settings, await run_in_threadpool(service.capture, inspection_id, kind, uploaded.data,
                                                      CaptureSource.UPLOAD))
 
 

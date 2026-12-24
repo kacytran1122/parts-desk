@@ -21,6 +21,7 @@ from partsdesk.api.auth import require_operator
 from partsdesk.api.deps import FAILED_LOGIN_LIMIT, WEBHOOK_LIMIT, WRITE_LIMIT, SlidingWindow
 from partsdesk.config import Settings
 from partsdesk.inputs.registry import live_input
+from partsdesk.inputs.upload import CameraPoseError, UploadTooLarge
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, StaleCapture, SupersededRequest,
                                WorkflowError)
@@ -42,7 +43,7 @@ SECURITY_HEADERS = {
 
 ERRORS: dict[type[Exception], int] = {
     NotFound: 404, WorkflowError: 409, StaleCapture: 409, SupersededRequest: 409,
-    CaptureError: 422, CorrectionError: 422,
+    CaptureError: 422, CorrectionError: 422, CameraPoseError: 422, UploadTooLarge: 413,
 }
 NO_STORE = {"Cache-Control": "no-store"}
 
