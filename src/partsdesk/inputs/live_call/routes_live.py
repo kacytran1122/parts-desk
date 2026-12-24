@@ -6,16 +6,16 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import (InspectionId, get_calls, get_frames, get_service, get_settings, limit_writes,
-                                mode)
+from partsdesk.api.deps import InspectionId, get_service, get_settings, limit_writes, mode
 from partsdesk.api.schemas import PhotoKind
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Stage
+from partsdesk.inputs.live_call.deps import get_calls, get_frames
 from partsdesk.inputs.live_call.live.frames import FrameStore
 from partsdesk.inputs.live_call.live.manager import LiveCalls
+from partsdesk.inputs.live_call.speech.prompts import FRAMING_CUE, tag_readback
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
-from partsdesk.inputs.live_call.speech.prompts import FRAMING_CUE, tag_readback
 from partsdesk.vision.images import CaptureError, image_type
 
 router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_operator)])
