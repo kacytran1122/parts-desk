@@ -83,6 +83,7 @@ def to_json(snapshot: Snapshot) -> dict[str, Any]:
         "pending": capture_json(snapshot.pending()),
         "tag": capture_json(snapshot.confirmed(CaptureKind.TAG)),
         "certificate": capture_json(snapshot.confirmed(CaptureKind.CERTIFICATE)),
+        "part": capture_json(snapshot.confirmed(CaptureKind.PART)),
         "latest_certificate_attempt": capture_json(snapshot.latest_attempt(CaptureKind.CERTIFICATE)),
         "findings": [finding_json(finding) for finding in snapshot.findings],
         "judge": judgement_json(snapshot.judgement),

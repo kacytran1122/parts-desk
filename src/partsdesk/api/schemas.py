@@ -17,11 +17,15 @@ class NewInspection(Strict):
 
 
 class FixtureRequest(Strict):
-    variant: Literal["tag", "missing", "clean", "cropped", "mismatch", "adversarial"]
+    variant: Literal["tag", "missing", "clean", "cropped", "mismatch", "adversarial", "part"]
 
     @property
     def kind(self) -> CaptureKind:
-        return CaptureKind.TAG if self.variant == "tag" else CaptureKind.CERTIFICATE
+        return {"tag": CaptureKind.TAG, "part": CaptureKind.PART}.get(self.variant, CaptureKind.CERTIFICATE)
+
+    @property
+    def file_name(self) -> str:
+        return "part.jpg" if self.kind is CaptureKind.PART else f"{self.variant}.png"
 
 
 class Confirmation(Strict):

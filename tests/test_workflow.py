@@ -3,7 +3,7 @@ import pytest
 from partsdesk.domain import CaptureKind, Stage
 from partsdesk.workflow import Command, WorkflowError, can_capture, next_stage
 
-TAG, CERT = CaptureKind.TAG, CaptureKind.CERTIFICATE
+TAG, CERT, PART = CaptureKind.TAG, CaptureKind.CERTIFICATE, CaptureKind.PART
 
 
 def test_happy_path_walks_tag_then_certificate_to_review() -> None:
@@ -50,3 +50,19 @@ def test_can_capture_reflects_the_transition_table() -> None:
     assert not can_capture(Stage.AWAITING_TAG, CERT)
     assert can_capture(Stage.REVIEW_READY, CERT)
     assert not can_capture(Stage.CLOSED, CERT)
+
+
+def test_a_part_photo_is_an_extra_step_that_returns_to_the_review() -> None:
+    assert next_stage(Stage.REVIEW_READY, Command.CAPTURE, PART) is Stage.CONFIRMING_PART
+    assert next_stage(Stage.CONFIRMING_PART, Command.CAPTURE, PART) is Stage.CONFIRMING_PART
+    for answer in (Command.CONFIRM, Command.RETAKE):
+        assert next_stage(Stage.CONFIRMING_PART, answer, PART) is Stage.REVIEW_READY
+
+
+def test_a_part_photo_waits_until_both_papers_are_confirmed() -> None:
+    assert {stage for stage in Stage if can_capture(stage, PART)} == {Stage.REVIEW_READY, Stage.CONFIRMING_PART}
+
+
+def test_a_waiting_part_photo_is_settled_before_a_new_certificate() -> None:
+    with pytest.raises(WorkflowError, match="part photo"):
+        next_stage(Stage.CONFIRMING_PART, Command.CAPTURE, CERT)

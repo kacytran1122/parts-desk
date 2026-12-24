@@ -13,13 +13,16 @@ DATABASE_NAME = "parts-desk-2.sqlite3"  # a new name, so a version 1 database is
 class Settings:
     data_dir: Path
     ops_token: str = ""
+    part_model: Path | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
         def value(name: str) -> str:
             return env.get(name, "").strip()
 
-        return cls(data_dir=Path(value("PARTS_DESK_DATA_DIR") or "data"), ops_token=value("PARTS_DESK_OPS_TOKEN"))
+        model = value("PARTS_DESK_PART_MODEL")
+        return cls(data_dir=Path(value("PARTS_DESK_DATA_DIR") or "data"), ops_token=value("PARTS_DESK_OPS_TOKEN"),
+                   part_model=Path(model) if model else None)
 
     @property
     def db_path(self) -> Path:
@@ -31,6 +34,10 @@ class Settings:
 
     def problems(self) -> tuple[str, ...]:
         """Configuration problems that block a safe start (no values included)."""
-        if self.ops_token and len(self.ops_token) < MIN_TOKEN_LENGTH:
-            return (f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters.",)
-        return ()
+        checks = (
+            (0 < len(self.ops_token) < MIN_TOKEN_LENGTH,
+             f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters."),
+            (self.part_model is not None and not self.part_model.is_file(),
+             "PARTS_DESK_PART_MODEL does not point to a file."),
+        )
+        return tuple(message for wrong, message in checks if wrong)

@@ -54,7 +54,7 @@ async def export(inspection_id: InspectionId, service: InspectionService = Servi
 
 @router.post("/{inspection_id}/fixtures", dependencies=ANALYZE)
 async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: InspectionService = Service) -> dict:
-    data = await run_in_threadpool((FIXTURE_DIR / f"{body.variant}.png").read_bytes)
+    data = await run_in_threadpool((FIXTURE_DIR / body.file_name).read_bytes)
     return to_json(await run_in_threadpool(service.capture, inspection_id, body.kind, data, CaptureSource.FIXTURE))
 
 

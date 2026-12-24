@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from partsdesk.agents.finding import Subject
+from partsdesk.agents.finding import AgentFinding, Subject
 from partsdesk.domain import Capture, RuleRevision, Visibility
 
 IDENTIFIERS = ((Subject.PART_NUMBER, "part", "part number"), (Subject.SERIAL_NUMBER, "serial", "serial number"))
@@ -42,24 +42,21 @@ class Judgement:
 
     @property
     def summary(self) -> str:
-        found = [_count(len(points), noun) for points, noun in
-                 ((self.disagreements, "disagreement"), (self.open_questions, "open question")) if points]
-        if not found:
-            return "The agents found no disagreement. An inspector still decides."
-        return f"The agents found {' and '.join(found)}. An inspector decides."
+        return (f"The agents found {_count(self.disagreements, 'disagreement')} and "
+                f"{_count(self.open_questions, 'open question')}. An inspector decides.")
 
 
-def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}{'' if number == 1 else 's'}"
+def _count(points: tuple[Point, ...], noun: str) -> str:
+    return f"{len(points) or 'no'} {noun}{'' if len(points) == 1 else 's'}"
 
 
-def _different_papers(tag: Capture, certificate: Capture) -> list[Point]:
+def _different(tag: Capture, other: Capture, who: str) -> list[Point]:
     points = []
     for subject, name, words in IDENTIFIERS:
-        left, right = getattr(tag.effective, name), getattr(certificate.effective, name)
+        left, right = getattr(tag.effective, name), getattr(other.effective, name)
         if left and right and left != right:
-            points.append(Point(subject, f"The part tag and the certificate give different {words}s.",
-                                (Side("Part tag", left), Side("Certificate", right))))
+            points.append(Point(subject, f"The part tag and the {who} give different {words}s.",
+                                (Side("Part tag", left), Side(who.capitalize(), right))))
     return points
 
 
@@ -88,13 +85,40 @@ def _footer(certificate: Capture, rule: RuleRevision) -> tuple[list[Point], list
     return [], [Point(Subject.ISSUER_FOOTER, "The reader could not verify the marks in the certificate's footer.")]
 
 
-def judge(tag: Capture | None, certificate: Capture | None, rule: RuleRevision) -> Judgement | None:
+def _part_photo(tag: Capture, certificate: Capture, photo: Capture | None) -> tuple[list[Point], list[Point]]:
+    """The detector cannot identify a part. Whether it is the right one is always a question for a person."""
+    if photo is None:
+        return [], [Point(Subject.PART, "No photo of the part itself is confirmed.")]
+    found: dict[Subject, AgentFinding] = {finding.subject: finding for finding in photo.agent_findings}
+    name, described = found[Subject.PART].value, certificate.effective.description
+    questions = [Point(Subject.PART, "Check by eye that the part is what block 7 of the certificate describes.",
+                       tuple(Side(who, value) for who, value in (("Certificate", described), ("Detector", name))
+                             if value))]
+    if Subject.OTHER_PARTS in found:
+        questions.append(Point(Subject.OTHER_PARTS, "The photo shows more than one part. Check that the clearest one "
+                                                    "is the right one."))
+    if found[Subject.DATA_PLATE].value:
+        questions.append(Point(Subject.DATA_PLATE, "A data plate was found but not read. Compare it with the papers."))
+    tags = found[Subject.PART_TAG]
+    if tags.text:
+        return [Point(Subject.PART_TAG, "The part photo shows tags for different parts.",
+                      tuple(Side(f"Tag {number}", text) for number, text in enumerate(tags.text, 1)))], questions
+    if not tags.value:
+        questions.append(Point(Subject.PART_TAG, "The part photo has no readable tag, so it does not show which part "
+                                                 "this is."))
+    return _different(tag, photo, "tag in the part photo"), questions
+
+
+def judge(tag: Capture | None, certificate: Capture | None, rule: RuleRevision,
+          part: Capture | None = None) -> Judgement | None:
     """Judge confirmed captures only. There is nothing to compare until both papers are confirmed."""
     if tag is None or certificate is None:
         return None
     missing, unverified = _footer(certificate, rule)
+    different_part, about_the_part = _part_photo(tag, certificate, part)
     return Judgement(
-        disagreements=(*_different_papers(tag, certificate), *_corrections("part tag", tag),
-                       *_corrections("certificate", certificate), *missing),
-        open_questions=(*_unread("part tag", tag), *_unread("certificate", certificate), *unverified),
+        disagreements=(*_different(tag, certificate, "certificate"), *_corrections("part tag", tag),
+                       *_corrections("certificate", certificate), *missing, *different_part),
+        open_questions=(*_unread("part tag", tag), *_unread("certificate", certificate), *unverified,
+                        *about_the_part),
     )

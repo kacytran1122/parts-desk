@@ -17,12 +17,14 @@ class Stage(StrEnum):
     AWAITING_CERTIFICATE = "awaiting_certificate"
     CONFIRMING_CERTIFICATE = "confirming_certificate"
     REVIEW_READY = "review_ready"
+    CONFIRMING_PART = "confirming_part"
     CLOSED = "closed"
 
 
 class CaptureKind(StrEnum):
     TAG = "tag"
     CERTIFICATE = "certificate"
+    PART = "part"  # the part itself; optional, after both papers
 
 
 class CaptureStatus(StrEnum):
