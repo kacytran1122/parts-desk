@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from partsdesk.chert.webhook import WebhookError, parse_inbound_photo, sign, verify_signature
+from partsdesk.inputs.live_call.chert.webhook import WebhookError, parse_inbound_photo, sign, verify_signature
 
 SECRET = "test-secret"
 PHONE = "+15550100"

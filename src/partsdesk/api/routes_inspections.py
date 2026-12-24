@@ -15,10 +15,10 @@ from partsdesk.api.deps import (CaptureId, InspectionId, get_calls, get_service,
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
-from partsdesk.live.manager import LiveCalls
+from partsdesk.inputs.live_call.live.manager import LiveCalls
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
-from partsdesk.speech.prompts import CERTIFICATE_REQUEST, CERTIFICATE_RETAKE, FRAMING_CUE
+from partsdesk.inputs.live_call.speech.prompts import CERTIFICATE_REQUEST, CERTIFICATE_RETAKE, FRAMING_CUE
 from partsdesk.vision.images import MAX_BYTES, image_type
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "static/fixtures"

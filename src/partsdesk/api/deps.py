@@ -9,8 +9,8 @@ from typing import Annotated
 from fastapi import HTTPException, Path, Request
 
 from partsdesk.config import Settings
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import LiveCalls
+from partsdesk.inputs.live_call.live.frames import FrameStore
+from partsdesk.inputs.live_call.live.manager import LiveCalls
 from partsdesk.service import InspectionService
 
 InspectionId = Annotated[str, Path(pattern=r"^[a-f0-9]{12}$")]

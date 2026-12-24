@@ -165,6 +165,16 @@ class Inspection:
 
 
 @dataclass(frozen=True)
+class InboundPhoto:
+    """One photo message from an outside channel, already verified by its adapter."""
+
+    event_id: str
+    sender: str
+    sent_at: float
+    attachment_id: str
+
+
+@dataclass(frozen=True)
 class Event:
     inspection_id: str
     seq: int

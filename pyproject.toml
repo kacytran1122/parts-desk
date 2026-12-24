@@ -49,7 +49,7 @@ ignore = ["B008"]
 source = ["partsdesk"]
 # The LiveKit media worker needs a live room and the Chert bridge; it is
 # exercised in the rehearsal checklist, and its pure helpers are unit tested.
-omit = ["*/partsdesk/live/worker.py"]
+omit = ["*/partsdesk/inputs/live_call/live/worker.py"]
 
 [tool.coverage.report]
 show_missing = true

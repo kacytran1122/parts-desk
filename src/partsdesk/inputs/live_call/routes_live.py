@@ -11,11 +11,11 @@ from partsdesk.api.deps import (InspectionId, get_calls, get_frames, get_service
 from partsdesk.api.schemas import PhotoKind
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Stage
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import LiveCalls
+from partsdesk.inputs.live_call.live.frames import FrameStore
+from partsdesk.inputs.live_call.live.manager import LiveCalls
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
-from partsdesk.speech.prompts import FRAMING_CUE, tag_readback
+from partsdesk.inputs.live_call.speech.prompts import FRAMING_CUE, tag_readback
 from partsdesk.vision.images import CaptureError, image_type
 
 router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_operator)])
@@ -44,7 +44,7 @@ async def start_call(inspection_id: InspectionId, request: Request, settings: Se
     if snapshot.inspection.stage is Stage.CLOSED:
         raise HTTPException(409, "This inspection is closed. Start a new one before calling.")
     try:
-        from partsdesk.live.worker import run_call
+        from partsdesk.inputs.live_call.live.worker import run_call
     except ImportError as error:
         raise HTTPException(503, "Install the facetime extra: uv sync --extra facetime.") from error
     await run_in_threadpool(service.note, inspection_id, "call_requested",

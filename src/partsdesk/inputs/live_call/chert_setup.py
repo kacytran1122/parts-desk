@@ -1,7 +1,7 @@
 """Credential preflight and one-time webhook provisioning; never prints secrets.
 
-uv run --extra facetime --env-file .env python scripts/chert_setup.py check
-uv run --extra facetime --env-file .env python scripts/chert_setup.py register-webhook https://HOST/api/chert/messages
+uv run --extra facetime --env-file .env python -m partsdesk.inputs.live_call.chert_setup check
+uv run --extra facetime --env-file .env python -m partsdesk.inputs.live_call.chert_setup register-webhook https://HOST/api/chert/messages
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ class SetupError(Exception):
 
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
-    request = Request(BASE + path, method=method, headers={
+    request = Request(BASE + path, method=method, headers={  # noqa: S310 - BASE is a fixed https origin
         "Authorization": "Bearer " + os.environ["CHERT_API_KEY"],
         "x-chert-tenant": os.environ["CHERT_TENANT"],
         "Content-Type": "application/json",
@@ -67,10 +67,12 @@ def register(url: str, env_file: Path) -> int:
     if not all(os.environ.get(key, "").strip() for key in ("CHERT_TENANT", "CHERT_API_KEY")):
         raise SetupError("Fill CHERT_TENANT and CHERT_API_KEY first, then run with --env-file .env.")
     if os.environ.get("CHERT_WEBHOOK_SECRET", "").strip():
-        raise SetupError("A webhook secret is already configured; inspect the existing subscription before changing it.")
+        raise SetupError("A webhook secret is already configured; "
+                         "inspect the existing subscription before changing it.")
     subscriptions = api("GET", "/webhook-subscriptions")["subscriptions"]
     if any(item.get("url") == url for item in subscriptions):
-        raise SetupError("This endpoint already has a subscription. Recover its saved secret; no duplicate was created.")
+        raise SetupError("This endpoint already has a subscription. "
+                         "Recover its saved secret; no duplicate was created.")
     # POST is deliberately not retried: Chert does not support idempotency here.
     result = api("POST", "/webhook-subscriptions", {
         "url": url, "events": ["message.received"], "version": "2026-11-16",

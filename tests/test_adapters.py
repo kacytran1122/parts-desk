@@ -9,15 +9,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from partsdesk.chert.client import ChertError, ChertFaceTime, ChertMessaging
+from partsdesk.inputs.live_call.chert.client import ChertError, ChertFaceTime, ChertMessaging
 from partsdesk.config import Settings
 from partsdesk.domain import CallStatus
-from partsdesk.live.calls import classify, has_bridge_ready, is_terminal, outbound_body, room_name
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import CallBusy, LiveCalls
-from partsdesk.speech.pcm import FRAME_BYTES, read_wav
-from partsdesk.speech.player import SILENCE, PromptPlayer
-from partsdesk.speech.synth import SpeechError, engine_command, synthesize
+from partsdesk.inputs.live_call.live.calls import classify, has_bridge_ready, is_terminal, outbound_body, room_name
+from partsdesk.inputs.live_call.live.frames import FrameStore
+from partsdesk.inputs.live_call.live.manager import CallBusy, LiveCalls
+from partsdesk.inputs.live_call.speech.pcm import FRAME_BYTES, read_wav
+from partsdesk.inputs.live_call.speech.player import SILENCE, PromptPlayer
+from partsdesk.inputs.live_call.speech.synth import SpeechError, engine_command, synthesize
 
 LIVE_ENV = {"PARTS_DESK_LIVE": "1", "PARTS_DESK_OPS_TOKEN": "t" * 24, "PARTS_DESK_TEST_PHONE": "+15550100",
             "CHERT_API_KEY": "k", "CHERT_TENANT": "tenant",

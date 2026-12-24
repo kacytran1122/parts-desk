@@ -19,17 +19,17 @@ import httpx
 from livekit import api, rtc
 from PIL import Image, ImageDraw, ImageFont
 
-from partsdesk.chert.client import ChertError, ChertFaceTime
+from partsdesk.inputs.live_call.chert.client import ChertError, ChertFaceTime
 from partsdesk.config import Settings
 from partsdesk.domain import CallStatus
-from partsdesk.live.calls import (AGENT_IDENTITY, BRIDGE_IDENTITY, BRIDGE_VIDEO_TRACK, classify, has_bridge_ready,
-                                  is_terminal, outbound_body, room_name, room_token)
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import Speaker
+from partsdesk.inputs.live_call.live.calls import (AGENT_IDENTITY, BRIDGE_IDENTITY, BRIDGE_VIDEO_TRACK, classify,
+                                                   has_bridge_ready, is_terminal, outbound_body, room_name, room_token)
+from partsdesk.inputs.live_call.live.frames import FrameStore
+from partsdesk.inputs.live_call.live.manager import Speaker
 from partsdesk.service import InspectionService
-from partsdesk.speech.pcm import FRAME_SAMPLES, SAMPLE_RATE, livekit_resample
-from partsdesk.speech.player import PromptPlayer
-from partsdesk.speech.prompts import GREETING
+from partsdesk.inputs.live_call.speech.pcm import FRAME_SAMPLES, SAMPLE_RATE, livekit_resample
+from partsdesk.inputs.live_call.speech.player import PromptPlayer
+from partsdesk.inputs.live_call.speech.prompts import GREETING
 
 CARD_SIZE = (640, 360)
 CARD_INTERVAL = 0.2

@@ -3,7 +3,7 @@ import wave
 
 import pytest
 
-from partsdesk.speech.pcm import (FRAME_BYTES, AudioFormatError, read_wav, split_frames,
+from partsdesk.inputs.live_call.speech.pcm import (FRAME_BYTES, AudioFormatError, read_wav, split_frames,
                                   to_48k)
 
 

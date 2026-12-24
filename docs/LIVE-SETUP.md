@@ -42,7 +42,7 @@ On this Mac, the existing `/Users/kacy/emory/.env` is mode `0600`. Edit it local
 ```sh
 cd /Users/kacy/emory
 open -e .env
-uv run --extra facetime --env-file .env python scripts/chert_setup.py check
+uv run --extra facetime --env-file .env python -m partsdesk.inputs.live_call.chert_setup check
 ```
 
 The check prints **set/MISSING**, validates the intended live configuration, and never prints values, places calls, or sends messages. Missing webhook secret is expected until the next step.
@@ -50,7 +50,7 @@ The check prints **set/MISSING**, validates the intended live configuration, and
 Once the actual host address is known, replace `YOUR-HOST` below:
 
 ```sh
-uv run --extra facetime --env-file .env python scripts/chert_setup.py register-webhook https://YOUR-HOST/api/chert/messages
+uv run --extra facetime --env-file .env python -m partsdesk.inputs.live_call.chert_setup register-webhook https://YOUR-HOST/api/chert/messages
 ```
 
 This checks existing subscriptions, creates only a `message.received` subscription (version `2026-11-16`), and atomically saves its one-time secret to `.env` with mode `0600`. It does not retry the non-idempotent create request or overwrite an existing configured secret. If a network failure happens during creation, inspect the subscriptions before retrying; Chert may have created one even if the response was lost. An existing subscription's secret cannot be fetched again.

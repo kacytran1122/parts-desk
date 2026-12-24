@@ -14,9 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from partsdesk.chert.webhook import InboundPhoto
 from partsdesk.domain import (CallStatus, Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers,
-                              Inspection, RuleRevision, Stage, Visibility)
+                              InboundPhoto, Inspection, RuleRevision, Stage, Visibility)
 from partsdesk.report import Snapshot
 from partsdesk.rules import evaluate, issuer_request_draft, review_status
 from partsdesk.storage import repository as repo

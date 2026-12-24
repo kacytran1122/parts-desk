@@ -47,10 +47,10 @@ Print the PNGs in `src/partsdesk/static/fixtures/` to rehearse with a phone came
 | Confirmed capture + state change + event committed in one transaction; stale confirmations rejected by active capture ID | `src/partsdesk/service.py` |
 | QR decode, straighten, crop blocks 7, 8, 10, visible-footer check | `src/partsdesk/vision/` |
 | Private evidence storage with hashes | `src/partsdesk/storage/evidence.py` (0700 dirs, 0600 files) |
-| Signed Chert webhook, dedupe, sender + capture window | `src/partsdesk/chert/webhook.py`, `api/routes_chert.py` |
-| Attachment download and FaceTime call control | `src/partsdesk/chert/client.py` |
-| Phonetic readback, eSpeak NG on stdin, 10 ms frames at 48 kHz, serialized cancellable playback | `src/partsdesk/speech/` |
-| LiveKit room, bridge token, call lifecycle, caller frames | `src/partsdesk/live/` |
+| Signed Chert webhook, dedupe, sender + capture window | `src/partsdesk/inputs/live_call/chert/webhook.py`, `inputs/live_call/routes_chert.py` |
+| Attachment download and FaceTime call control | `src/partsdesk/inputs/live_call/chert/client.py` |
+| Phonetic readback, eSpeak NG on stdin, 10 ms frames at 48 kHz, serialized cancellable playback | `src/partsdesk/inputs/live_call/speech/` |
+| LiveKit room, bridge token, call lifecycle, caller frames | `src/partsdesk/inputs/live_call/live/` |
 | Worksheet with reconnect from the event sequence | `src/partsdesk/static/`, `GET /api/inspections/{id}/events?after=N` |
 
 ## Live rehearsal (Chert FaceTime + iMessage)
@@ -63,7 +63,7 @@ Print the PNGs in `src/partsdesk/static/fixtures/` to rehearse with a phone came
    uv run --env-file .env uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
    ```
 
-3. Point Chert's `message.received` webhook at a reachable HTTPS URL for `POST /api/chert/messages`. On a Mac, run `uv run python scripts/webhook_ingress.py` in a second terminal and point a temporary tunnel at `http://127.0.0.1:8789`. The relay forwards only that POST to the private app on port 8000. Enter the operator token under **Inspector access**.
+3. Point Chert's `message.received` webhook at a reachable HTTPS URL for `POST /api/chert/messages`. On a Mac, run `uv run python -m partsdesk.inputs.live_call.webhook_ingress` in a second terminal and point a temporary tunnel at `http://127.0.0.1:8789`. The relay forwards only that POST to the private app on port 8000. Enter the operator token under **Inspector access**.
 4. **Call by FaceTime**. On answer, the iPhone hears the greeting. Show the printed tag, press **Capture visible QR**, and the phone hears the serial spelled out ("zero, zero, four, eight, two"). **Confirm** queues the certificate photo request.
 5. **Expect certificate iMessage** arms one 10-minute window for that case. Send one JPEG or PNG from the test iPhone. It arrives as a candidate to confirm. If caller video is unavailable, use **Expect tag iMessage** first.
 6. **End call** asks Chert to end and waits for a terminal status. Confirmed evidence stays after hangup.
@@ -81,7 +81,7 @@ uv run pytest --cov            # full suite, coverage gate 80%
 uvx ruff@0.15.2 check src tests scripts
 ```
 
-Tests run against the real fixtures (QR, alignment, OCR) and mock Chert with `httpx.MockTransport`. `src/partsdesk/live/worker.py` needs a live LiveKit room, so it is excluded from coverage and covered by the rehearsal above. Its pure helpers (`live/calls.py`, `live/frames.py`, `live/manager.py`) are unit tested.
+Tests run against the real fixtures (QR, alignment, OCR) and mock Chert with `httpx.MockTransport`. `src/partsdesk/inputs/live_call/live/worker.py` needs a live LiveKit room, so it is excluded from coverage and covered by the rehearsal above. Its pure helpers (`live/calls.py`, `live/frames.py`, `live/manager.py`) are unit tested.
 
 ## Security notes
 
