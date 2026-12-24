@@ -1,0 +1,104 @@
+# Parts Desk on Azure Container Apps
+
+[main.bicep](main.bicep) describes one small server: 1 CPU, 2 GB of memory, never more than one copy. It stops about
+five minutes after the last request and starts again on the next visit, which then takes longer than usual. Azure throws
+the disk of a container away every time it stops, so inspections and photos are kept in a Postgres database.
+
+You need an Azure account and a database. You do not have to install anything: every command below also works in the
+browser, in [Azure Cloud Shell](https://shell.azure.com) (choose Bash).
+
+## 1. Create a database
+
+[Neon](https://neon.com) has a free plan that fits: it stores 1 GB and sends 5 GB a month, and the database sleeps while
+nobody uses it and wakes up by itself.
+
+1. Create a project with Postgres 17, the version that Parts Desk is tested with. Choose the region closest to the
+   server. For Azure's `eastus`, that is `AWS US East (N. Virginia)`.
+2. Click **Connect** and copy the address. It looks like
+   `postgresql://user:password@ep-example-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require`.
+
+The address contains the password, so treat it like one. Parts Desk creates its own tables, in a schema named
+`parts_desk`, and leaves everything else in the database alone.
+
+Supabase should work too, with the address of its **Session pooler** (its direct address needs IPv6, which this server
+does not have). Its free projects are paused after about a week with little activity, and the server cannot start until
+you restore the project by hand.
+
+## 2. Deploy
+
+GitHub checks every push to `main` and then publishes the image that passed. Open the
+[latest run](https://github.com/kacytran1122/parts-desk/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) and
+copy the name of the image from its summary. The name ends with `@sha256:` and 64 characters, so you get exactly the
+image that was checked.
+
+```bash
+git clone https://github.com/kacytran1122/parts-desk.git && cd parts-desk
+openssl rand -hex 24      # the operator token: inspectors sign in with it, so keep it in a password manager
+
+az provider register --namespace Microsoft.App --wait
+az group create --name parts-desk --location eastus
+az deployment group create --resource-group parts-desk --template-file deploy/azure/main.bicep \
+  --parameters image=ghcr.io/kacytran1122/parts-desk@sha256:PASTE_IT_HERE \
+  --query properties.outputs.address.value --output tsv
+```
+
+The last command asks for the operator token and for the address of the database. It does not show what you type, and
+neither ends up in the history of your shell. After a few minutes it prints the address of your server.
+
+Parts Desk can also estimate the rough size of a part, with the printed QR code beside it as a ruler. For that, measure
+the QR code on your printed tags without its white border, and add the width in millimetres after the image, for example
+`qrWidthMm=35`.
+
+## 3. Check it
+
+This walks one training inspection through your server and checks every answer:
+
+```bash
+read -rs PARTS_DESK_OPS_TOKEN && export PARTS_DESK_OPS_TOKEN      # paste the operator token, then press Enter
+python3 scripts/check_deployment.py https://ADDRESS_OF_YOUR_SERVER
+```
+
+At the end it prints the number of that inspection. Come back after ten minutes, when the server has stopped, and run
+the same command with the number added. It then checks that the inspection and its photos are still there.
+
+## Later
+
+| What | How |
+| --- | --- |
+| Update the server, or change the token or the database | Run `git pull`, then the last command of step 2 again. It asks for the token and the address again and starts a new server with them. The old token stops working. |
+| Watch the log | `az containerapp logs show --name parts-desk --resource-group parts-desk --follow` (nothing is stored) |
+| Remove the server | `az group delete --name parts-desk` (this does not touch the database) |
+
+## What it costs
+
+Azure gives every subscription 180,000 CPU seconds and 360,000 GB seconds a month for free
+([details](https://learn.microsoft.com/azure/container-apps/billing)). For this size that is **50 hours a month**. Every
+visit counts from the start of the server until about five minutes after the last request. Anybody who opens the address
+starts the server, even without the token.
+
+After those 50 hours, an hour costs about $0.11 (East US, December 2026). If something kept the server awake for a
+whole month, that would be about $73. A
+[budget](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) sends you an email
+long before that. It does not stop the server.
+
+## When the database is full
+
+The app then says that the database is full or takes no changes. Existing inspections can still be read. Photos take
+most of the space: at 3 MB each, 1 GB holds about 300.
+
+This removes every inspection that was not changed in the last 90 days, with its photos and its history. **There is no
+way back**, so first export the reports that you want to keep. Run it in the SQL editor of your database host:
+
+```sql
+DELETE FROM parts_desk.inspections WHERE updated_at < extract(epoch FROM now() - interval '90 days');
+```
+
+## When it does not start
+
+Watch the log while you open the address of the server. The last line says what is wrong.
+
+| The log says | What to do |
+| --- | --- |
+| `PARTS_DESK_DATABASE_URL cannot be read` | The password contains a character such as `@` or `/`. Write `%40` for `@` and `%2F` for `/`. |
+| `password authentication failed` or `failed to resolve host` | Copy the address from your database host again. |
+| `cannot execute ... in a read-only transaction` | The host has locked the database, probably because it is full. A first start and some updates have to change the tables. Make room as described above. |
