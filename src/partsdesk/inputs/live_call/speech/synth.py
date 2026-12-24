@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from partsdesk.speech.prompts import clean_prompt
+from partsdesk.inputs.live_call.speech.prompts import clean_prompt
 
 SYNTH_TIMEOUT_SECONDS = 8.0
 Which = Callable[[str], str | None]

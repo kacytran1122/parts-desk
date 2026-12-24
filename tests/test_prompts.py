@@ -1,6 +1,6 @@
 import pytest
 
-from partsdesk.speech.prompts import clean_prompt, spell, tag_readback
+from partsdesk.inputs.live_call.speech.prompts import clean_prompt, spell, tag_readback
 
 
 def test_digits_are_read_individually_with_leading_zeros():

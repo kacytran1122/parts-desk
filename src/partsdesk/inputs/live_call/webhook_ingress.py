@@ -5,7 +5,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 
-from partsdesk.chert.webhook import MAX_BODY_BYTES
+from partsdesk.inputs.live_call.chert.webhook import MAX_BODY_BYTES
 
 PATH = "/api/chert/messages"
 APP_WEBHOOK = "http://127.0.0.1:8000" + PATH

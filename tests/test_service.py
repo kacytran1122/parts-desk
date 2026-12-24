@@ -1,8 +1,7 @@
 import pytest
 
-from partsdesk.chert.webhook import InboundPhoto
 from partsdesk.domain import (CallStatus, CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers,
-                              Result, ReviewStatus, Stage)
+                              InboundPhoto, Result, ReviewStatus, Stage)
 from partsdesk.service import (DuplicateEvent, InspectionService, NotFound, StaleCapture,
                                SupersededRequest, WorkflowError)
 from partsdesk.vision.images import CaptureError

@@ -16,13 +16,14 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from partsdesk.api import routes_chert, routes_inspections, routes_live
+from partsdesk.api import routes_inspections
 from partsdesk.api.auth import require_operator
 from partsdesk.api.deps import FAILED_LOGIN_LIMIT, WEBHOOK_LIMIT, WRITE_LIMIT, SlidingWindow
-from partsdesk.chert.client import ChertError
+from partsdesk.inputs.live_call import routes_chert, routes_live
+from partsdesk.inputs.live_call.chert.client import ChertError
 from partsdesk.config import Settings
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import CallBusy, LiveCalls
+from partsdesk.inputs.live_call.live.frames import FrameStore
+from partsdesk.inputs.live_call.live.manager import CallBusy, LiveCalls
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, StaleCapture, SupersededRequest,
                                WorkflowError)

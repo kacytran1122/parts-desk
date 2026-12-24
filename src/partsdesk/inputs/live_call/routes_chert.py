@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.api.deps import get_calls, get_service, get_settings, limit_webhook
-from partsdesk.chert.client import ChertMessaging
-from partsdesk.chert.webhook import MAX_BODY_BYTES, WebhookError, parse_inbound_photo, verify_signature
+from partsdesk.inputs.live_call.chert.client import ChertMessaging
+from partsdesk.inputs.live_call.chert.webhook import MAX_BODY_BYTES, WebhookError, parse_inbound_photo, verify_signature
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource
-from partsdesk.live.manager import LiveCalls
+from partsdesk.inputs.live_call.live.manager import LiveCalls
 from partsdesk.service import DuplicateEvent, InspectionService, SupersededRequest, WorkflowError
-from partsdesk.speech.prompts import FRAMING_CUE
+from partsdesk.inputs.live_call.speech.prompts import FRAMING_CUE
 from partsdesk.vision.images import CaptureError
 
 router = APIRouter()

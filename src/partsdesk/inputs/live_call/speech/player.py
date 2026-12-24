@@ -8,8 +8,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from partsdesk.speech.pcm import FRAME_BYTES, Resampler, read_wav, split_frames, to_48k
-from partsdesk.speech.synth import synthesize as default_synthesize
+from partsdesk.inputs.live_call.speech.pcm import FRAME_BYTES, Resampler, read_wav, split_frames, to_48k
+from partsdesk.inputs.live_call.speech.synth import synthesize as default_synthesize
 
 Sink = Callable[[bytes], Awaitable[None]]
 Synthesizer = Callable[[str], Awaitable[bytes]]

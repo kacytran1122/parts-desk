@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import chert_setup
+from partsdesk.inputs.live_call import chert_setup
 from test_api import make_client
 
 

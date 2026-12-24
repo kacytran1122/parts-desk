@@ -4,9 +4,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from partsdesk.domain import InboundPhoto
 
 TOLERANCE_SECONDS = 300
 MAX_BODY_BYTES = 256 * 1024
@@ -15,14 +16,6 @@ _ATTACHMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
 class WebhookError(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class InboundPhoto:
-    event_id: str
-    sender: str
-    sent_at: float
-    attachment_id: str
 
 
 def _digest(secret: str, body: bytes, timestamp: str) -> str:
