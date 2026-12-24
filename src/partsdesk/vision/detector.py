@@ -21,6 +21,7 @@ MODEL_NAME = "YOLOE-26"
 MODEL_EDGE = 640
 PADDING_GREY = 114
 MIN_SCORE = 0.25
+MAX_OBJECTS = 20  # the clearest ones are kept
 SAME_OBJECT_OVERLAP = 0.6
 PLATE_MARGIN = 0.15  # the photo is meant to show a part, so a plate name has to be clearly stronger
 BOX_VALUES = 4  # each candidate is a box, one score per name, and the numbers that build its mask
@@ -98,12 +99,12 @@ def _preference(scores: np.ndarray) -> np.ndarray:
 
 
 def _distinct(candidates: np.ndarray) -> np.ndarray:
-    """The strongest candidate for each object, so one object has one name."""
+    """The strongest candidate for each object, so one object has one name. Strongest first."""
     strong = candidates[candidates[:, NAME_COLUMNS].max(axis=1) >= MIN_SCORE]
     boxes = np.column_stack([strong[:, :2] - strong[:, 2:4] / 2, strong[:, 2:4]])
     chosen = cv2.dnn.NMSBoxes(boxes.tolist(), _preference(strong[:, NAME_COLUMNS]).max(axis=1).tolist(), 0,
                               SAME_OBJECT_OVERLAP)
-    return strong[np.array(chosen, dtype=int).ravel()]
+    return strong[np.array(chosen, dtype=int).ravel()[:MAX_OBJECTS]]
 
 
 def _detection(row: np.ndarray, masks: np.ndarray, view: _View) -> Detection:

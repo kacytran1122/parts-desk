@@ -57,14 +57,19 @@ jobs:
       - name: Refuse to start without an operator token
         run: |
           if docker run --rm parts-desk:ci; then echo "The container started without a token."; exit 1; fi
-      - name: Walk one inspection through the container, with the CPU and memory it gets on Azure
+      - name: Walk inspections through the container, with the CPU and memory it gets on Azure
         run: |
           PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
           export PARTS_DESK_OPS_TOKEN
-          docker run --detach --name desk --cpus 1 --memory 2g --publish 127.0.0.1:8000:8000 \
-            --env PARTS_DESK_OPS_TOKEN parts-desk:ci
+          docker run --detach --name desk --cpus 1 --memory 2g --memory-swap 2g \
+            --publish 127.0.0.1:8000:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
           python3 scripts/check_deployment.py http://127.0.0.1:8000
-          docker stats --no-stream desk
+          echo "Now two inspectors at once."
+          python3 scripts/check_deployment.py http://127.0.0.1:8000 & first=$!
+          python3 scripts/check_deployment.py http://127.0.0.1:8000
+          wait "$first"
+          echo "Highest memory use of each process:"
+          docker exec desk sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
           docker image inspect --format 'Image size: {{.Size}} bytes' parts-desk:ci
       - if: failure()
         run: docker logs desk

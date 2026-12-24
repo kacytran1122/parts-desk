@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -38,16 +39,17 @@ class Server:
         direct = [urllib.request.ProxyHandler({})] if parts.scheme == "http" else []
         self._open = urllib.request.build_opener(NoRedirects, *direct).open
 
-    def get(self, path: str) -> bytes:
-        return self._send(urllib.request.Request(self._base + path))  # noqa: S310 - the scheme was checked above
+    def get(self, path: str, signed: bool = True) -> bytes:
+        return self._send(urllib.request.Request(self._base + path), signed)  # noqa: S310 - checked above
 
     def post(self, path: str, body: dict | None = None) -> dict:
         request = urllib.request.Request(  # noqa: S310 - the scheme was checked above
             self._base + path, json.dumps(body or {}).encode(), {"Content-Type": "application/json"})
-        return json.loads(self._send(request))
+        return json.loads(self._send(request, signed=True))
 
-    def _send(self, request: urllib.request.Request) -> bytes:
-        request.add_unredirected_header("Authorization", f"Bearer {self._token}")
+    def _send(self, request: urllib.request.Request, signed: bool) -> bytes:
+        if signed:
+            request.add_unredirected_header("Authorization", f"Bearer {self._token}")
         with self._open(request, timeout=REQUEST_SECONDS) as response:
             return response.read()
 
@@ -62,7 +64,7 @@ def wait_until_healthy(server: Server) -> None:
     start = time.monotonic()
     while True:
         try:
-            answer = json.loads(server.get("/healthz"))
+            answer = json.loads(server.get("/healthz", signed=False))
             break
         except (OSError, ValueError) as error:
             if time.monotonic() - start > START_SECONDS:
@@ -107,6 +109,8 @@ def main() -> None:
     token = os.environ.get("PARTS_DESK_OPS_TOKEN", "").strip()
     if len(sys.argv) != 2 or not token:
         raise SystemExit("Set PARTS_DESK_OPS_TOKEN, and give the server's address.")
+    if not re.fullmatch(r"[!-~]+", token):
+        raise SystemExit("PARTS_DESK_OPS_TOKEN has characters that cannot be part of a token.")
     server = Server(sys.argv[1], token)
     wait_until_healthy(server)
     try:

@@ -16,7 +16,7 @@ CaptureId = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
 WINDOW_SECONDS = 60.0
 WRITE_LIMIT = 60
 FAILED_LOGIN_LIMIT = 10
-ANALYSIS_LIMIT = 2  # photos analyzed at once; a large one can need about 250 MB
+ANALYSIS_LIMIT = 1  # photos analyzed at once; reading a certificate takes most of a small server's memory
 
 
 class SlidingWindow:

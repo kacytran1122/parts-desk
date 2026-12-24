@@ -20,7 +20,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY src ./src
 # Compiled now, because the app's own user cannot write here. It makes a cold start faster.
-RUN UV_COMPILE_BYTECODE=1 uv sync --frozen --no-dev
+RUN UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev
 COPY --from=part-model /build/part-model.onnx ./part-model.onnx
 COPY deploy/start.sh /usr/local/bin/partsdesk-start
 RUN chmod 755 /usr/local/bin/partsdesk-start
