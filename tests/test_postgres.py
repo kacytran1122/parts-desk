@@ -19,7 +19,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict
-from storages import URL, own_schema, storage_in
+from storages import URL, own_database, own_schema, storage_in
 from test_api import AUTH, TOKEN, post, start_with_confirmed_tag
 
 from partsdesk.api.app import create_app
@@ -46,9 +46,9 @@ def storage(tmp_path: Path) -> Iterator[Storage]:
         yield storage
 
 
-def url_with(setting: str) -> str:
+def url_with(setting: str, url: str = URL) -> str:
     """The address of the same database, with another default for its sessions."""
-    return f"{URL}{'&' if '?' in URL else '?'}options=-c%20{setting.replace('=', '%3D')}"
+    return f"{url}{'&' if '?' in url else '?'}options=-c%20{setting.replace('=', '%3D')}"
 
 
 def nobody_there(*_: object, **__: object) -> None:
@@ -295,8 +295,8 @@ def test_the_guide_makes_room_in_a_database_that_its_host_has_locked() -> None:
     """The SQL editor of a host sends each block as it is."""
     commands = re.findall(r"```sql\n(.+?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL)
     now = time.time()
-    with own_schema() as schema:
-        database = PostgresDatabase(URL, schema)
+    with own_database() as url:
+        database = PostgresDatabase(url)
         photos = PostgresEvidence(database)
         with database.transaction() as db:
             repo.add_rule(db, GE_FOOTER_RULE)
@@ -305,14 +305,13 @@ def test_the_guide_makes_room_in_a_database_that_its_host_has_locked() -> None:
                 repo.insert_inspection(db, changed, GE_FOOTER_RULE)
         for name in ("old", "recent"):
             photos.save_all(name, "photo", {"original.png": os.urandom(500_000)})
-        with psycopg.connect(url_with("default_transaction_read_only=on"), autocommit=True) as owner:
+        with psycopg.connect(url_with("default_transaction_read_only=on", url), autocommit=True) as owner:
             def stored_bytes() -> int:
-                return owner.execute("SELECT pg_total_relation_size(%s)", (f"{schema}.evidence",)).fetchone()[0]
+                return owner.execute("SELECT pg_total_relation_size(%s)", (f"{SCHEMA_NAME}.evidence",)).fetchone()[0]
 
             full = stored_bytes()
             for command in commands:
-                assert command.count(f"{SCHEMA_NAME}.") == 1
-                owner.execute(command.replace(f"{SCHEMA_NAME}.", f"{schema}."))
+                owner.execute(command)
             with database.reading() as db:
                 assert [row["id"] for row in db.execute("SELECT id FROM inspections")] == ["recent"]
                 assert [row["inspection_id"] for row in db.execute("SELECT inspection_id FROM evidence")] == ["recent"]
