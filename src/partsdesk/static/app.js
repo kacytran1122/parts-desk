@@ -21,6 +21,7 @@ const SIGN_IN_ERRORS = new Set([401, 429]);
 
 let current = null;
 let busy = false;
+let readingShown = null;
 let cropKey = null;
 let cropUrl = null;
 
@@ -77,6 +78,12 @@ function renderCaptures() {
   put("cert-source", cert ? `${label(cert.source)} · confirmed` : "");
   put("cert-description", cert?.confirmed?.description ? `Block 7: ${cert.confirmed.description}` : "");
   el("candidate").hidden = !pending;
+  if (readingShown !== (pending?.id ?? null)) {
+    // A typed correction belongs to one reading. Never carry it over to another.
+    readingShown = pending?.id ?? null;
+    el("fix-part").value = "";
+    el("fix-serial").value = "";
+  }
   if (pending) {
     put("candidate-title", pending.kind === "tag" ? "Confirm tag reading" : "Confirm certificate reading");
     put("candidate-source", label(pending.source));
@@ -191,8 +198,6 @@ click("confirm", async () => {
   if (part) body.part = part;
   if (serial) body.serial = serial;
   current = await request(route(`/captures/${current.pending.id}/confirm`), body);
-  el("fix-part").value = "";
-  el("fix-serial").value = "";
 });
 click("retake", async () => { current = await request(route(`/captures/${current.pending.id}/retake`), {}); });
 click("close", async () => { current = await request(route("/close"), {}); });
