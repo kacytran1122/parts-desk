@@ -47,6 +47,26 @@ def test_an_impossible_width_is_reported_without_its_value(width: str) -> None:
         "PARTS_DESK_QR_WIDTH_MM must be a number of millimetres from 5 to 500.",)
 
 
+def test_the_address_of_a_database_is_optional() -> None:
+    assert Settings.from_env({}).database_url == ""
+    for address in ("postgresql://desk:pw@db.example.com/parts?sslmode=require", "postgres://desk@localhost"):
+        settings = Settings.from_env({"PARTS_DESK_DATABASE_URL": f" {address} "})
+        assert settings.database_url == address and settings.problems() == ()
+
+
+@pytest.mark.parametrize("address", ["mysql://desk:pw@db/parts", "postgresql+psycopg://desk:pw@db/parts", "db/parts",
+                                     "host=db password=pw", "postgresql:desk:pw@db/parts"])
+def test_another_kind_of_address_is_reported_without_its_value(address: str) -> None:
+    assert Settings.from_env({"PARTS_DESK_DATABASE_URL": address}).problems() == (
+        "PARTS_DESK_DATABASE_URL must start with postgresql://.",)
+
+
+def test_printed_settings_do_not_show_secrets() -> None:
+    settings = Settings.from_env({"PARTS_DESK_OPS_TOKEN": "hunter2" * 4,
+                                  "PARTS_DESK_DATABASE_URL": "postgresql://desk:hunter2@db.example.com/parts"})
+    assert "hunter2" not in f"{settings} {settings!r}"
+
+
 @pytest.fixture
 def with_boxer(tmp_path: Path) -> dict[str, str]:
     """Settings for a Boxer that is there."""

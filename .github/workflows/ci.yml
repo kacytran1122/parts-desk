@@ -15,6 +15,7 @@ concurrency:
 
 env:
   UV_VERSION: "0.11.23"
+  POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
 
 jobs:
   lint:
@@ -44,7 +45,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
       - run: uv sync --locked
+      - name: Start an empty Postgres for the storage tests
+        run: |
+          docker run --detach --name postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD=only-for-these-tests "$POSTGRES_IMAGE"
+          timeout 60 sh -c 'until docker exec postgres pg_isready --host 127.0.0.1; do sleep 1; done'
       - run: uv run --no-sync pytest --cov
+        env:
+          PARTS_DESK_TEST_DATABASE_URL: postgresql://postgres:only-for-these-tests@127.0.0.1:5432/postgres
 
   image:
     runs-on: ubuntu-24.04

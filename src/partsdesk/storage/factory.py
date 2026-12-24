@@ -1,4 +1,4 @@
-"""Opens the place where cases and photos are kept."""
+"""Chooses where cases and photos are kept: in Postgres when its address is set, else in files."""
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -14,4 +14,9 @@ class Storage(NamedTuple):
 
 
 def open_storage(settings: Settings) -> Storage:
-    return Storage(SqliteDatabase(settings.db_path), EvidenceFiles(settings.evidence_dir))
+    if not settings.database_url:
+        return Storage(SqliteDatabase(settings.db_path), EvidenceFiles(settings.evidence_dir))
+    from partsdesk.storage.postgres import PostgresDatabase, PostgresEvidence  # its driver is not needed for files
+
+    database = PostgresDatabase(settings.database_url)
+    return Storage(database, PostgresEvidence(database))
