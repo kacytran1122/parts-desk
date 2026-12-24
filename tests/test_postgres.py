@@ -3,17 +3,21 @@ from __future__ import annotations
 
 import logging
 import re
+import socket
+import struct
+import threading
 import time
 import traceback
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict
 from storages import URL, own_schema, storage_in
 from test_api import AUTH, TOKEN, post, start_with_confirmed_tag
 
@@ -48,6 +52,24 @@ def url_with(setting: str) -> str:
 
 def nobody_there(*_: object, **__: object) -> None:
     raise psycopg.OperationalError("connection refused")
+
+
+@contextmanager
+def silent_database(seconds: float) -> Iterator[str]:
+    """Lets everybody in, and then says nothing until it hangs up."""
+    welcome = struct.pack("!cii", b"R", 8, 0) + struct.pack("!cic", b"Z", 5, b"I")  # signed in, ready for a query
+
+    def serve() -> None:
+        with suppress(OSError):  # closed at the end of the test
+            while True:
+                visitor, _ = server.accept()
+                visitor.recv(1024)
+                visitor.sendall(welcome)
+                threading.Timer(seconds, visitor.close).start()
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, daemon=True).start()
+        yield f"postgresql://desk@127.0.0.1:{server.getsockname()[1]}/parts?sslmode=disable&gssencmode=disable"
 
 
 # The address ------------------------------------------------------------------
@@ -174,6 +196,7 @@ def test_no_connection_stays_open(storage: Storage) -> None:
         while other.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s", (process,)).fetchone():
             assert time.monotonic() < deadline, "The connection stays open."
             time.sleep(0.01)
+    assert not [thread for thread in threading.enumerate() if isinstance(thread, threading.Timer)]
 
 
 def test_a_small_database_is_not_flooded_with_connections(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,6 +221,19 @@ def test_an_outage_is_reported_in_our_own_words_and_leaves_no_trace(
                     use(what)
     assert "The database did not answer: connection refused" in caplog.text
     assert storage.evidence.read(ref) == b"x"
+
+
+@pytest.mark.parametrize("use", ["transaction", "reading"])
+def test_a_database_that_falls_silent_does_not_hold_a_request_for_ever(
+        storage: Storage, monkeypatch: pytest.MonkeyPatch, use: str) -> None:
+    """Such as a proxy between us and the database that is stuck. The network itself is fine then."""
+    connect, started = psycopg.connect, time.monotonic()
+    with silent_database(seconds=4) as url, monkeypatch.context() as silence:
+        silence.setattr("partsdesk.storage.postgres.DEADLINE", 0.2)
+        silence.setattr(psycopg, "connect", lambda **options: connect(**{**options, **conninfo_to_dict(url)}))
+        with pytest.raises(NoAnswer), getattr(storage.database, use)():
+            pytest.fail("The database never said that it is ready.")
+    assert time.monotonic() - started < 2
 
 
 def test_a_change_that_took_too_long_is_reported_like_a_lost_connection(monkeypatch: pytest.MonkeyPatch) -> None:
