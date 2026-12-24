@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
@@ -12,6 +12,7 @@ MIN_TOKEN_LENGTH = 24
 MIN_QR_WIDTH, MAX_QR_WIDTH = 5, 500  # millimetres
 BOXER_PROGRAM = "run_boxer.py"
 DATABASE_NAME = "parts-desk-2.sqlite3"  # a new name, so a version 1 database is never opened
+POSTGRES = ("postgresql://", "postgres://")
 
 
 class SizeMethod(StrEnum):
@@ -30,7 +31,8 @@ def _number(text: str) -> float | None:
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
-    ops_token: str = ""
+    ops_token: str = field(default="", repr=False)
+    database_url: str = field(default="", repr=False)  # cases and photos go to this Postgres, not to the data folder
     part_model: Path | None = None
     size_method: str = SizeMethod.QR
     qr_width_mm: float | None = None  # of the printed training codes, without their white border
@@ -46,7 +48,7 @@ class Settings:
             return Path(value(name)) if value(name) else None
 
         return cls(data_dir=path("PARTS_DESK_DATA_DIR") or Path("data"), ops_token=value("PARTS_DESK_OPS_TOKEN"),
-                   part_model=path("PARTS_DESK_PART_MODEL"),
+                   database_url=value("PARTS_DESK_DATABASE_URL"), part_model=path("PARTS_DESK_PART_MODEL"),
                    size_method=value("PARTS_DESK_SIZE_METHOD") or SizeMethod.QR,
                    qr_width_mm=_number(value("PARTS_DESK_QR_WIDTH_MM")),
                    boxer_dir=path("PARTS_DESK_BOXER_DIR"), boxer_python=path("PARTS_DESK_BOXER_PYTHON"))
@@ -65,6 +67,8 @@ class Settings:
         checks = (
             (0 < len(self.ops_token) < MIN_TOKEN_LENGTH,
              f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters."),
+            (self.database_url != "" and not self.database_url.startswith(POSTGRES),
+             f"PARTS_DESK_DATABASE_URL must start with {POSTGRES[0]}."),
             (self.part_model is not None and not self.part_model.is_file(),
              "PARTS_DESK_PART_MODEL does not point to a file."),
             (self.size_method not in SizeMethod, "PARTS_DESK_SIZE_METHOD must be qr or boxer."),

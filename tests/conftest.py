@@ -68,9 +68,9 @@ def clock() -> Clock:
     return Clock()
 
 
-@pytest.fixture(params=["files"])
+@pytest.fixture(params=["files", "postgres"])
 def storage(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Storage]:
-    """Tests that use it run once for each place where cases can be kept."""
+    """Tests that use it run twice, once for each place where cases can be kept."""
     with storage_in(request.param, tmp_path) as storage:
         yield storage
 
