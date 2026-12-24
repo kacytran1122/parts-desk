@@ -73,9 +73,16 @@ jobs:
             --publish 127.0.0.1:8000:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
           python3 scripts/check_deployment.py http://127.0.0.1:8000
           echo "Now two inspectors at once."
+          while curl --silent --output /dev/null --write-out '%{time_total}\n' http://127.0.0.1:8000/healthz; do
+            sleep 0.2
+          done > health.txt & health=$!
           python3 scripts/check_deployment.py http://127.0.0.1:8000 & first=$!
           python3 scripts/check_deployment.py http://127.0.0.1:8000
           wait "$first"
+          kill "$health"
+          # Azure restarts a container whose health check takes longer than 10 seconds.
+          echo "Slowest of $(wc --lines < health.txt) health checks: $(sort --general-numeric-sort health.txt | tail --lines 1) s"
+          awk '$1 > 5 { slow = 1 } END { exit slow }' health.txt
           echo "Highest memory use of each process:"
           docker exec desk sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
           docker image inspect --format 'Image size: {{.Size}} bytes' parts-desk:ci
