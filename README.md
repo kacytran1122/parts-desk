@@ -47,8 +47,8 @@ Print the PNGs in `src/partsdesk/static/fixtures/` to rehearse with a phone came
 | Confirmed capture + state change + event committed in one transaction; stale confirmations rejected by active capture ID | `src/partsdesk/service.py` |
 | QR decode, straighten, crop blocks 7, 8, 10, visible-footer check | `src/partsdesk/vision/` |
 | Private evidence storage with hashes | `src/partsdesk/storage/evidence.py` (0700 dirs, 0600 files) |
-| Photo uploads with optional camera poses | `src/partsdesk/inputs/upload.py` |
-| Worksheet with reconnect from the event sequence | `src/partsdesk/static/`, `GET /api/inspections/{id}/events?after=N` |
+| Bounded photo uploads | `src/partsdesk/inputs/upload.py`, `src/partsdesk/api/gate.py` |
+| Worksheet that restores its case on reload | `src/partsdesk/static/` |
 
 ## Run in Coder
 
@@ -61,7 +61,7 @@ uv run pytest --cov            # full suite, coverage gate 80%
 uvx ruff@0.15.2 check src tests scripts
 ```
 
-Tests run against the real training fixtures (QR, alignment, OCR). GitHub Actions runs the same two commands on every push.
+Tests run against the real training fixtures (QR, alignment, OCR). GitHub Actions runs the same two commands on pull requests to `main` and on pushes to `main` and `parts-desk-2`.
 
 ## Host it on Render
 
@@ -75,7 +75,7 @@ Keep one instance and one worker: rate limits are held in memory, and cases are 
 
 ## Security notes
 
-- Inspection APIs need the operator bearer token. The worksheet shell, static exercise assets, and minimal `/healthz` liveness endpoint are public. Without a token, only localhost drill mode is allowed, and cross-site requests are refused.
+- Inspection APIs need the operator bearer token. The worksheet shell, static exercise assets, and minimal `/healthz` liveness endpoint are public. The token is checked before any of the request body is read. Without a token, only localhost drill mode is allowed, and cross-site requests are refused. Never put a proxy or tunnel in front of an instance without a token.
 - Camera and OCR text is stored as data. It never selects a workflow step, and the stage machine only moves on inspector commands.
 - Evidence files are private on disk, hashed, and served with `no-store`. Rejected candidates lose their crop.
 - Credentials stay in the server environment. They are never written to the database, returned by the API, or logged.

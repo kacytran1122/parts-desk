@@ -5,6 +5,7 @@ Use a single worker; rate limits are held in process memory.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -15,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 
 from partsdesk.api import routes_inspections
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import FAILED_LOGIN_LIMIT, WRITE_LIMIT, SlidingWindow
+from partsdesk.api.deps import ANALYSIS_LIMIT, FAILED_LOGIN_LIMIT, WRITE_LIMIT, SlidingWindow
+from partsdesk.api.gate import RequestGate
 from partsdesk.config import Settings
 from partsdesk.inputs.upload import CameraPoseError, UploadTooLarge
 from partsdesk.rules import GE_FOOTER_RULE
@@ -30,6 +32,7 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; "
                                 "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
                                 "form-action 'self'"),
+    "Strict-Transport-Security": "max-age=31536000",
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -70,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.service = InspectionService(settings.db_path, EvidenceStore(settings.evidence_dir), GE_FOOTER_RULE)
     app.state.write_limiter = SlidingWindow(WRITE_LIMIT)
     app.state.failed_logins = SlidingWindow(FAILED_LOGIN_LIMIT)
+    app.state.analysis_slots = asyncio.Semaphore(ANALYSIS_LIMIT)
+    app.add_middleware(RequestGate)  # added first, so the security headers below also cover its refusals
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN202 - Starlette signature

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import CaptureId, InspectionId, get_service, limit_writes
+from partsdesk.api.deps import CaptureId, InspectionId, analysis_slot, get_service, limit_writes
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
 from partsdesk.inputs.upload import read_upload
@@ -21,6 +21,7 @@ from partsdesk.vision.images import image_type
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "static/fixtures"
 router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_operator)])
 Service = Depends(get_service)
+ANALYZE = [Depends(limit_writes), Depends(analysis_slot)]
 
 
 @router.post("", dependencies=[Depends(limit_writes)])
@@ -50,13 +51,13 @@ async def export(inspection_id: InspectionId, service: InspectionService = Servi
                                        "Cache-Control": "no-store"})
 
 
-@router.post("/{inspection_id}/fixtures", dependencies=[Depends(limit_writes)])
+@router.post("/{inspection_id}/fixtures", dependencies=ANALYZE)
 async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: InspectionService = Service) -> dict:
     data = await run_in_threadpool((FIXTURE_DIR / f"{body.variant}.png").read_bytes)
     return to_json(await run_in_threadpool(service.capture, inspection_id, body.kind, data, CaptureSource.FIXTURE))
 
 
-@router.post("/{inspection_id}/uploads/{kind}", dependencies=[Depends(limit_writes)])
+@router.post("/{inspection_id}/uploads/{kind}", dependencies=ANALYZE)
 async def upload(inspection_id: InspectionId, kind: CaptureKind, photo: UploadFile = File(...),
                  service: InspectionService = Service) -> dict:
     uploaded = await read_upload(photo)
