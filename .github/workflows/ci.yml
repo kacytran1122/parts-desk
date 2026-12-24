@@ -65,7 +65,11 @@ jobs:
           PARTS_DESK_TEST_DATABASE_URL: postgresql://postgres:only-for-these-tests@127.0.0.1:5432/postgres
 
   image:
+    needs: [lint, test]  # it publishes the image, so everything else has to pass first
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,5 +153,24 @@ jobs:
           wait "$walk" || true  # nobody answers the request after that one
           cat stopped.txt
           grep --quiet "mismatch photo analyzed" stopped.txt
+      - name: Publish the image that has just passed
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag parts-desk:ci "$image:$GITHUB_SHA"
+          docker push --quiet "$image:$GITHUB_SHA"
+          docker logout ghcr.io
+          published="$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$image:$GITHUB_SHA" | grep "^$image@")"
+          package="$GITHUB_SERVER_URL/users/$GITHUB_REPOSITORY_OWNER/packages/container/${image##*/}/settings"
+          {
+            printf '## The image that passed\n\n`%s`\n' "$published"
+            # GitHub may keep a new package private, but Azure downloads the image without signing in.
+            docker manifest inspect "$published" > /dev/null || printf '\n%s %s\n' \
+              "**It cannot be downloaded without signing in.** If it is private, make it public in the" \
+              "[settings of the package]($package), under Change visibility. This cannot be undone."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: for name in desk database before after stopped; do echo "== $name"; docker logs "$name" || true; done
