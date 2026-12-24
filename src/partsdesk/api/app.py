@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -58,6 +59,15 @@ def _install_error_handlers(app: FastAPI) -> None:
             return JSONResponse({"detail": str(error) or "Request failed."}, status_code=status, headers=NO_STORE)
 
         app.add_exception_handler(error_type, handler)
+
+    async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
+        """Names our own fields. FastAPI's answer would also repeat what was sent."""
+        fields = sorted({name for item in error.errors() if item["type"] != "extra_forbidden"
+                         for name in item["loc"][1:2] if isinstance(name, str)})
+        detail = f"That request was not accepted.{f' Check: {", ".join(fields)}.' if fields else ''}"
+        return JSONResponse({"detail": detail}, status_code=422, headers=NO_STORE)
+
+    app.add_exception_handler(RequestValidationError, invalid)
 
     async def unexpected(request: Request, error: Exception) -> JSONResponse:
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
