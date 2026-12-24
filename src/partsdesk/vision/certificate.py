@@ -48,6 +48,7 @@ class CertificateReading:
     crop_png: bytes | None
     blocks: CertificateBlocks | None = None
     footer_confidence: float | None = None  # only when the expected heading was read
+    footer_lines: tuple[tuple[str, float], ...] = ()  # all that was read there, with how sure the reader was
 
 
 def _marker_targets(x: int, y: int) -> list[tuple[int, int]]:
@@ -132,4 +133,4 @@ def read_certificate(data: bytes) -> CertificateReading:
         visibility, reason = (Visibility.UNRESOLVED,
                               "The footer has marks the reader could not verify. Inspect the crop or retake.")
     return CertificateReading(visibility, reason, blocks.part.text, blocks.serial.text, blocks.description.text,
-                              observations, evidence, blocks, confidence)
+                              observations, evidence, blocks, confidence, footer_lines)
