@@ -72,6 +72,12 @@ jobs:
           docker run --detach --name desk --cpus 1 --memory 2g --memory-swap 2g \
             --publish 127.0.0.1:8000:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
           python3 scripts/check_deployment.py http://127.0.0.1:8000
+          echo "The server runs as its own user and cannot become another one."
+          docker exec desk cat /proc/1/status > server.txt
+          grep --extended-regexp '^Name:\s+uvicorn$' server.txt
+          grep --extended-regexp '^Uid:(\s+1000){4}$' server.txt
+          grep --extended-regexp '^Groups:\s+1000\s*$' server.txt
+          grep --extended-regexp '^NoNewPrivs:\s+1$' server.txt
           echo "Now two inspectors at once."
           while curl --silent --output /dev/null --write-out '%{time_total}\n' http://127.0.0.1:8000/healthz; do
             sleep 0.2
