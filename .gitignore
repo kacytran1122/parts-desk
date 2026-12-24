@@ -8,3 +8,5 @@ data/
 .playwright-mcp/
 
 .vercel/
+node_modules/
+frontend/dist/
