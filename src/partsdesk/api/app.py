@@ -8,8 +8,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -93,13 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raise RuntimeError("Parts Desk configuration: " + " ".join(problems))
 
     storage = open_storage(settings)
-
-    @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        storage.database.close()
-
-    app = FastAPI(title="Parts Desk", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="Parts Desk", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings, app.state.storage = settings, storage
     app.state.service = _service(settings, storage)
     app.state.write_limiter = SlidingWindow(WRITE_LIMIT)

@@ -34,8 +34,6 @@ class Database(Protocol):
     def reading(self) -> AbstractContextManager[Connection]:
         """For looking only. It shows a single moment and never waits for a transaction."""
 
-    def close(self) -> None: ...
-
 
 class StorageUnavailable(Exception):
     """Cases and photos cannot be stored or read now. The message is safe to show."""
@@ -110,6 +108,3 @@ class SqliteDatabase:
                 connection.execute("ROLLBACK")
                 raise
             connection.execute("COMMIT")
-
-    def close(self) -> None:
-        """Nothing stays open between transactions."""

@@ -43,7 +43,6 @@ def storage_in(place: str, folder: Path) -> Iterator[Storage]:
     with own_schema() as schema:
         database = PostgresDatabase(URL, schema)
         yield Storage(database, PostgresEvidence(database))
-        database.close()
 
 
 def kept_photos(storage: Storage, folder: Path) -> list[str]:
