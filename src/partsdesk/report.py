@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from partsdesk.agents.finding import AgentFinding
+from partsdesk.agents.judge import Judgement, Point
 from partsdesk.domain import (Capture, CaptureKind, CaptureStatus, Event, Finding, Inspection, ReviewStatus,
                               RuleRevision)
 
@@ -17,6 +19,7 @@ class Snapshot:
     events: tuple[Event, ...]
     review_status: ReviewStatus
     issuer_draft: str | None
+    judgement: Judgement | None
 
     def confirmed(self, kind: CaptureKind) -> Capture | None:
         matches = [c for c in self.captures if c.kind is kind and c.status is CaptureStatus.CONFIRMED]
@@ -28,6 +31,24 @@ class Snapshot:
     def latest_attempt(self, kind: CaptureKind) -> Capture | None:
         matches = [c for c in self.captures if c.kind is kind and c.status is not CaptureStatus.REJECTED]
         return matches[-1] if matches else None
+
+
+def agent_finding_json(item: AgentFinding) -> dict[str, Any]:
+    return {"agent": item.agent, "subject": item.subject, "claim": item.claim, "value": item.value,
+            "confidence": item.confidence, "source": item.source, "text": list(item.text),
+            "has_crop": item.crop is not None and item.crop.ref is not None,
+            "crop_sha256": item.crop.sha256 if item.crop else None}
+
+
+def judgement_json(item: Judgement | None) -> dict[str, Any] | None:
+    def points(values: tuple[Point, ...]) -> list[dict[str, Any]]:
+        return [{"subject": point.subject, "statement": point.statement,
+                 "sides": [{"who": side.who, "value": side.value} for side in point.sides]} for point in values]
+
+    if item is None:
+        return None
+    return {"decision": item.decision, "summary": item.summary, "disagreements": points(item.disagreements),
+            "open_questions": points(item.open_questions)}
 
 
 def capture_json(item: Capture | None) -> dict[str, Any] | None:
@@ -44,6 +65,7 @@ def capture_json(item: Capture | None) -> dict[str, Any] | None:
         "corrected_fields": differences, "visibility": item.visibility, "reason": item.reason,
         "observations": list(item.observations), "original_sha256": item.original_sha256,
         "crop_sha256": item.crop_sha256, "has_crop": item.crop_ref is not None,
+        "agent_findings": [agent_finding_json(finding) for finding in item.agent_findings],
     }
 
 
@@ -52,18 +74,19 @@ def finding_json(item: Finding) -> dict[str, Any]:
             "values": dict(item.values), "rule": item.rule}
 
 
-def to_json(snapshot: Snapshot, mode: str) -> dict[str, Any]:
+def to_json(snapshot: Snapshot) -> dict[str, Any]:
     item, rule = snapshot.inspection, snapshot.rule
     return {
-        "id": item.id, "mode": mode, "training_case": item.training_case, "stage": item.stage,
+        "id": item.id, "mode": "drill", "training_case": item.training_case, "stage": item.stage,
         "operator": item.operator, "created_at": item.created_at, "updated_at": item.updated_at,
         "review_status": snapshot.review_status,
-        "call": {"status": item.call_status, "call_id": item.call_id, "room_id": item.room_id},
         "pending": capture_json(snapshot.pending()),
         "tag": capture_json(snapshot.confirmed(CaptureKind.TAG)),
         "certificate": capture_json(snapshot.confirmed(CaptureKind.CERTIFICATE)),
+        "part": capture_json(snapshot.confirmed(CaptureKind.PART)),
         "latest_certificate_attempt": capture_json(snapshot.latest_attempt(CaptureKind.CERTIFICATE)),
         "findings": [finding_json(finding) for finding in snapshot.findings],
+        "judge": judgement_json(snapshot.judgement),
         "rule": {"id": rule.id, "version": rule.version, "notice_id": rule.notice_id,
                  "source_url": rule.source_url, "scope": rule.scope, "predicates": dict(rule.predicates)},
         "issuer_draft": snapshot.issuer_draft,

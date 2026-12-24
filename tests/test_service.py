@@ -1,10 +1,22 @@
-import pytest
+import hashlib
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
-from partsdesk.chert.webhook import InboundPhoto
-from partsdesk.domain import (CallStatus, CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers,
-                              Result, ReviewStatus, Stage)
-from partsdesk.service import (DuplicateEvent, InspectionService, NotFound, StaleCapture,
-                               SupersededRequest, WorkflowError)
+import pytest
+from storages import kept_photos
+
+from partsdesk.agents.finding import Subject
+from partsdesk.agents.judge import Decision
+from partsdesk.domain import (CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers, Result,
+                              ReviewStatus, Stage)
+from partsdesk.config import Settings
+from partsdesk.rules import GE_FOOTER_RULE
+from partsdesk.service import InspectionService, NotFound, StaleCapture, WorkflowError
+from partsdesk.storage.database import Connection, NoAnswer, StorageUnavailable
+from partsdesk.storage.evidence import EvidenceError
+from partsdesk.storage.factory import Storage, open_storage
 from partsdesk.vision.images import CaptureError
 
 TAG, CERT = CaptureKind.TAG, CaptureKind.CERTIFICATE
@@ -116,61 +128,13 @@ def test_unknown_inspection(service):
         service.snapshot("nope")
 
 
-def test_inbound_photo_requires_armed_window_and_is_deduplicated(service, fixture_bytes, clock):
+def test_looking_at_an_inspection_never_waits_for_a_change(service, storage: Storage, fixture_bytes) -> None:
     key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    photo = InboundPhoto("evt_1", phone, clock() + 5, "att_1")
-    assert service.claim_inbound(photo, phone) is None  # nothing armed yet
-    service.expect_photo(key, CERT)
-    claim = service.claim_inbound(photo, phone)
-    assert claim is not None and claim.inspection_id == key and claim.kind is CERT
-    assert service.claim_inbound(InboundPhoto("evt_2", "+15559999", clock() + 5, "a"), phone) is None
-    snap = service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-    assert snap.inspection.stage is Stage.CONFIRMING_CERTIFICATE
-    with pytest.raises(DuplicateEvent):
-        service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-
-
-def test_inbound_photo_sent_before_arming_or_after_expiry_is_ignored(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    assert service.claim_inbound(InboundPhoto("evt_old", phone, clock() - 31, "a"), phone) is None
-    assert service.claim_inbound(InboundPhoto("evt_skew", phone, clock() - 10, "a"), phone) is not None
-    clock.advance(601)
-    assert service.claim_inbound(InboundPhoto("evt_late", phone, clock(), "a"), phone) is None
-
-
-def test_unreadable_inbound_event_can_be_marked_seen(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    photo = InboundPhoto("evt_bad", phone, clock() + 1, "a")
-    assert service.claim_inbound(photo, phone) is not None
-    service.mark_inbound_seen("evt_bad")
-    service.mark_inbound_seen("evt_bad")  # idempotent
-    with pytest.raises(DuplicateEvent):
-        service.claim_inbound(photo, phone)
-
-
-def test_rearming_supersedes_an_in_flight_claim(service, fixture_bytes, clock):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    phone = "+15550100"
-    service.expect_photo(key, CERT)
-    claim = service.claim_inbound(InboundPhoto("evt_1", phone, clock() + 1, "a"), phone)
-    service.expect_photo(key, CERT)
-    with pytest.raises(SupersededRequest):
-        service.capture(key, CERT, fixture_bytes("missing"), CaptureSource.IMESSAGE, claim=claim)
-
-
-def test_call_status_is_tracked_without_changing_stage(service, fixture_bytes):
-    key = confirmed_tag(service, fixture_bytes).inspection.id
-    snap = service.update_call(key, CallStatus.CONNECTED, "call connected", call_id="c1", room_id="r1")
-    snap = service.update_call(key, CallStatus.ENDED, "caller hung up")
-    assert snap.inspection.stage is Stage.AWAITING_CERTIFICATE
-    assert (snap.inspection.call_status, snap.inspection.call_id, snap.inspection.room_id) == (
-        CallStatus.ENDED, "c1", "r1")
-    assert snap.confirmed(TAG) is not None  # confirmed evidence survives hangup
+    pending = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    with storage.database.transaction():
+        assert service.snapshot(key).pending() == pending and service.events_after(key, 0)
+        assert service.evidence(key, pending.id, "original") == fixture_bytes("missing")
+        assert service.finding_crop(key, pending.id, Subject.SERIAL_NUMBER)
 
 
 def test_events_after_supports_reconnect(service, fixture_bytes):
@@ -183,4 +147,122 @@ def test_close_blocks_further_work(service, fixture_bytes):
     key = confirmed_tag(service, fixture_bytes).inspection.id
     assert service.close(key).inspection.stage is Stage.CLOSED
     with pytest.raises(WorkflowError):
-        service.expect_photo(key, CERT)
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
+
+
+def failing(problem: Exception) -> Callable[..., None]:
+    def fail(*_: object) -> None:
+        raise problem
+
+    return fail
+
+
+@pytest.mark.parametrize(("step", "problem"), [
+    ("insert_capture", ArithmeticError("a mistake")), ("insert_agent_findings", ArithmeticError("a mistake")),
+    ("replace_findings", StorageUnavailable("full"))])
+def test_a_photo_that_cannot_be_recorded_leaves_nothing_behind(
+        service, storage: Storage, fixture_bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str,
+        problem: Exception) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    before = service.snapshot(key), kept_photos(storage, tmp_path)
+    monkeypatch.setattr(f"partsdesk.storage.repository.{step}", failing(problem))
+    with pytest.raises(type(problem)):
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
+    assert (service.snapshot(key), kept_photos(storage, tmp_path)) == before
+
+
+def test_a_photo_stays_when_the_answer_of_the_database_is_lost(
+        service, storage: Storage, fixture_bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The record may be there all the same. Without its photo, nobody could check it."""
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    change = storage.database.transaction
+
+    @contextmanager
+    def answer_lost(**options: bool) -> Iterator[Connection]:
+        with change(**options) as db:
+            yield db
+        if not options:  # the one that stores the photo itself has some
+            raise NoAnswer("The connection broke after the record was stored.")
+
+    with monkeypatch.context() as broken_network:
+        broken_network.setattr(storage.database, "transaction", answer_lost)
+        with pytest.raises(NoAnswer):
+            service.capture(key, CERT, fixture_bytes("missing"), FIX)
+    pending = service.snapshot(key).pending()
+    assert service.evidence(key, pending.id, "original") == fixture_bytes("missing")
+    for finding in pending.agent_findings:
+        assert hashlib.sha256(service.finding_crop(key, pending.id, finding.subject)).hexdigest() == finding.crop.sha256
+
+
+@pytest.mark.parametrize("problem", [EvidenceError("locked"), NoAnswer("gone")])
+def test_a_photo_that_cannot_be_deleted_hides_no_error_and_undoes_nothing(
+        service, storage: Storage, fixture_bytes, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+        problem: Exception) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    waiting = service.capture(key, CERT, fixture_bytes("missing"), FIX).inspection.active_capture_id
+    monkeypatch.setattr(storage.evidence, "delete_all", failing(problem))
+    assert service.retake(key, waiting).inspection.stage is Stage.AWAITING_CERTIFICATE
+    assert "Could not delete evidence" in caplog.text
+    monkeypatch.setattr("partsdesk.storage.repository.insert_capture", failing(ArithmeticError("the first problem")))
+    with pytest.raises(ArithmeticError, match="the first problem"):
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
+
+
+def test_an_inspection_holds_a_limited_number_of_photos(service, fixture_bytes, monkeypatch) -> None:
+    monkeypatch.setattr("partsdesk.service.MAX_CAPTURES", 2)
+    key = service.open_inspection("operator").inspection.id
+    for _ in range(2):
+        service.capture(key, TAG, fixture_bytes("tag"), FIX)
+    with pytest.raises(WorkflowError, match="Start a new inspection"):
+        service.capture(key, TAG, fixture_bytes("tag"), FIX)
+
+
+def test_agent_findings_are_kept_with_the_photo_and_its_crops(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    pending = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    assert [(finding.subject, finding.value) for finding in pending.agent_findings] == [
+        (Subject.DESCRIPTION, "BUSHING"), (Subject.PART_NUMBER, "1856M94P01"), (Subject.SERIAL_NUMBER, "00482"),
+        (Subject.ISSUER_FOOTER, "section_missing")]
+    for finding in pending.agent_findings:
+        crop = service.finding_crop(key, pending.id, finding.subject)
+        assert hashlib.sha256(crop).hexdigest() == finding.crop.sha256
+    footer = pending.agent_findings[-1]
+    assert footer.crop.ref == pending.crop_ref  # the same pixels are stored once
+
+
+def test_a_photo_that_asks_for_a_retake_keeps_the_reason_as_a_finding(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    snap = service.capture(key, CERT, fixture_bytes("cropped"), FIX)
+    (finding,) = snap.latest_attempt(CERT).agent_findings
+    assert finding.value == "retake" and finding.crop is None
+    with pytest.raises(NotFound):
+        service.finding_crop(key, snap.latest_attempt(CERT).id, finding.subject)
+
+
+@pytest.mark.parametrize("by", ["retake", "newer photo"])
+def test_rejected_readings_keep_their_findings_but_not_their_crops(
+        service, storage: Storage, fixture_bytes, tmp_path: Path, by: str) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    first = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    snap = service.retake(key, first.id) if by == "retake" else service.capture(key, CERT, fixture_bytes("clean"), FIX)
+    rejected = next(capture for capture in snap.captures if capture.id == first.id)
+    assert len(rejected.agent_findings) == 4 and all(finding.crop.ref is None for finding in rejected.agent_findings)
+    assert [ref for ref in kept_photos(storage, tmp_path) if first.id in ref] == [f"{key}/{first.id}-original.png"]
+
+
+def test_the_judge_speaks_once_both_papers_are_confirmed(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    pending = service.capture(key, CERT, fixture_bytes("mismatch"), FIX)
+    assert pending.judgement is None
+    snap = service.confirm(key, pending.inspection.active_capture_id)
+    assert snap.judgement.decision is Decision.HUMAN_REVIEW
+    assert [point.subject for point in snap.judgement.disagreements] == [Subject.SERIAL_NUMBER]
+
+
+def test_a_database_from_before_the_agents_still_opens(fixture_bytes, tmp_path: Path) -> None:
+    settings = Settings(tmp_path)
+    key = confirmed_tag(InspectionService(*open_storage(settings), GE_FOOTER_RULE), fixture_bytes).inspection.id
+    with sqlite3.connect(settings.db_path) as db:
+        db.execute("DROP TABLE agent_findings")
+    reopened = InspectionService(*open_storage(settings), GE_FOOTER_RULE)
+    assert reopened.snapshot(key).confirmed(TAG).agent_findings == ()

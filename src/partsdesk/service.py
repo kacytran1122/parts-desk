@@ -1,4 +1,4 @@
-"""Application layer shared by the HTTP API and the live FaceTime worker.
+"""Application layer behind the HTTP API.
 
 Slow image analysis runs before the write transaction. Each state change, its capture
 record, its event, and the recomputed findings commit together.
@@ -7,39 +7,41 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from pathlib import Path
 
-from partsdesk.chert.webhook import InboundPhoto
-from partsdesk.domain import (CallStatus, Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers,
-                              Inspection, RuleRevision, Stage, Visibility)
+from partsdesk.agents.examiner import Examination, Examiner, PartPhotosUnavailable
+from partsdesk.agents.finding import AgentFinding, EvidenceCrop, Subject
+from partsdesk.agents.judge import judge
+from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection,
+                              RuleRevision, Stage, Visibility)
+from partsdesk.geometry.base import PhotoFacts
 from partsdesk.report import Snapshot
 from partsdesk.rules import evaluate, issuer_request_draft, review_status
 from partsdesk.storage import repository as repo
-from partsdesk.storage.database import initialize, transaction
+from partsdesk.storage.database import Connection, Database, NoAnswer, StorageUnavailable
 from partsdesk.storage.evidence import EvidenceError, EvidenceStore, StoredFile
-from partsdesk.storage.repository import NotFound, PhotoRequest
+from partsdesk.storage.repository import NotFound
 from partsdesk.vision.certificate import CertificateReading, read_certificate
 from partsdesk.vision.images import CaptureError, image_type
+from partsdesk.vision.part_photo import PartReading
 from partsdesk.vision.qr import TagReading, read_tag
 from partsdesk.workflow import Command, WorkflowError, can_capture, next_stage
 
-__all__ = ["CaptureError", "CorrectionError", "DuplicateEvent", "InboundClaim", "InspectionService", "NotFound",
-           "StaleCapture", "SupersededRequest", "WorkflowError"]
+__all__ = ["CaptureError", "CorrectionError", "InspectionService", "NotFound", "PartPhotosUnavailable",
+           "StaleCapture", "WorkflowError"]
 
 log = logging.getLogger("partsdesk")
-PHOTO_WINDOW_SECONDS = 600
-CLOCK_SKEW_SECONDS = 30
 _PART = re.compile(r"[A-Z0-9-]{1,24}")
 _SERIAL = re.compile(r"[A-Z0-9]{1,18}")
-SOURCE_LABELS = {
-    CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD: "Inspector upload",
-    CaptureSource.FACETIME: "FaceTime frame", CaptureSource.IMESSAGE: "iMessage attachment",
-}
+MAX_CAPTURES = 40  # per inspection, so one case cannot grow without end
+CROP_NAME = "crop.png"
+SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD: "Inspector upload"}
+# "Part confirmed" would read like an approval. The inspector confirms a photo, never the part.
+CONFIRMED = {CaptureKind.TAG: "Tag", CaptureKind.CERTIFICATE: "Certificate", CaptureKind.PART: "Part photo"}
+REJECTED = {**CONFIRMED, CaptureKind.TAG: "Tag reading", CaptureKind.CERTIFICATE: "Certificate reading"}
 
 
 class CorrectionError(ValueError):
@@ -50,29 +52,14 @@ class StaleCapture(Exception):
     """A confirmation or retake targeted a capture that is no longer the active candidate."""
 
 
-class DuplicateEvent(Exception):
-    """This inbound webhook event was already processed."""
-
-
-class SupersededRequest(Exception):
-    """The photo request was re-armed, cleared, or expired while the attachment was processed."""
-
-
 @dataclass(frozen=True)
-class InboundClaim:
-    inspection_id: str
-    kind: CaptureKind
-    event_id: str
-    token: str
+class _Evidence:
+    """One photo's files after they were saved, and the findings that now refer to them."""
 
-
-@dataclass(frozen=True)
-class _Analysis:
-    identifiers: Identifiers
-    visibility: Visibility | None
-    reason: str
-    observations: tuple[str, ...]
-    crop_png: bytes | None
+    original: StoredFile
+    crop: StoredFile | None
+    findings: tuple[AgentFinding, ...]
+    refs: frozenset[str]
 
 
 def _normalize(value: str, pattern: re.Pattern[str]) -> str:
@@ -91,43 +78,48 @@ def merge_corrections(raw: Identifiers, corrections: Identifiers | None) -> Iden
 
 
 class InspectionService:
-    def __init__(self, db_path: Path, evidence: EvidenceStore, rule: RuleRevision,
+    def __init__(self, database: Database, evidence: EvidenceStore, rule: RuleRevision,
                  clock: Callable[[], float] = time.time,
                  tag_reader: Callable[[bytes], TagReading] = read_tag,
-                 certificate_reader: Callable[[bytes], CertificateReading] = read_certificate) -> None:
-        initialize(db_path, rule)
-        self._db, self._evidence, self._rule, self._clock = db_path, evidence, rule, clock
-        self._read_tag, self._read_certificate = tag_reader, certificate_reader
+                 certificate_reader: Callable[[bytes], CertificateReading] = read_certificate,
+                 part_reader: Callable[[bytes, PhotoFacts], PartReading] | None = None) -> None:
+        with database.transaction() as db:
+            repo.add_rule(db, rule)
+        self._db, self._evidence, self._rule, self._clock = database, evidence, rule, clock
+        self._examiner = Examiner(tag_reader, certificate_reader, part_reader)
+
+    @property
+    def reads_part_photos(self) -> bool:
+        return self._examiner.can_examine(CaptureKind.PART)
 
     # Reads -----------------------------------------------------------------
 
     def snapshot(self, inspection_id: str) -> Snapshot:
-        with transaction(self._db) as db:
+        with self._db.reading() as db:
             return self._snapshot(db, inspection_id)
 
     def events_after(self, inspection_id: str, after: int) -> tuple:
-        with transaction(self._db) as db:
+        with self._db.reading() as db:
             repo.get_inspection(db, inspection_id)
             return repo.list_events(db, inspection_id, after)
 
     def evidence(self, inspection_id: str, capture_id: str, view: str) -> bytes:
-        with transaction(self._db) as db:
+        with self._db.reading() as db:
             item = repo.get_capture(db, inspection_id, capture_id)
-        ref = item.original_ref if view == "original" else item.crop_ref
-        if ref is None:
-            raise NotFound("Evidence was not retained for this capture.")
-        try:
-            return self._evidence.read(ref)
-        except EvidenceError as error:
-            raise NotFound("Evidence file is not available.") from error
+        return self._read(item.original_ref if view == "original" else item.crop_ref)
+
+    def finding_crop(self, inspection_id: str, capture_id: str, subject: Subject) -> bytes:
+        with self._db.reading() as db:
+            item = repo.get_capture(db, inspection_id, capture_id)
+        return self._read(next((finding.crop.ref for finding in item.agent_findings
+                                if finding.subject is subject and finding.crop), None))
 
     # Inspection lifecycle --------------------------------------------------
 
     def open_inspection(self, operator: str, training_case: str = "judging") -> Snapshot:
         now = self._clock()
-        item = Inspection(uuid.uuid4().hex[:12], training_case, Stage.AWAITING_TAG, operator, now, now, None,
-                          CallStatus.IDLE, None, None, 0)
-        with transaction(self._db) as db:
+        item = Inspection(uuid.uuid4().hex[:12], training_case, Stage.AWAITING_TAG, operator, now, now, None, 0)
+        with self._db.transaction() as db:
             repo.insert_inspection(db, item, self._rule)
             repo.append_event(db, item, "inspection_opened", "Training inspection opened.", now,
                               None, Stage.AWAITING_TAG)
@@ -135,12 +127,9 @@ class InspectionService:
             return self._snapshot(db, item.id)
 
     def close(self, inspection_id: str) -> Snapshot:
-        with transaction(self._db) as db:
+        with self._db.transaction() as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             target = next_stage(item.stage, Command.CLOSE)
-            request = repo.active_photo_request(db)
-            if request and request.inspection_id == inspection_id:
-                repo.clear_photo_request(db)
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "inspection_closed",
                               "Inspection closed by the inspector.", now, item.stage, target)
             return self._snapshot(db, inspection_id)
@@ -148,37 +137,42 @@ class InspectionService:
     # Captures --------------------------------------------------------------
 
     def capture(self, inspection_id: str, kind: CaptureKind, data: bytes, source: CaptureSource,
-                claim: InboundClaim | None = None) -> Snapshot:
-        with transaction(self._db) as db:
+                facts: PhotoFacts = PhotoFacts()) -> Snapshot:
+        with self._db.reading() as db:
             self._require_capture(repo.get_inspection(db, inspection_id), kind)
+            if len(repo.list_captures(db, inspection_id)) >= MAX_CAPTURES:
+                raise WorkflowError(f"This inspection already holds {MAX_CAPTURES} photos. Start a new inspection.")
         try:
-            analysis = self._analyze(kind, data)
+            examination = self._examiner.examine(kind, data, facts)
         except CaptureError as error:
             self.note(inspection_id, "capture_unreadable", f"{SOURCE_LABELS[source]}: {error}")
             raise
         capture_id = uuid.uuid4().hex[:16]
-        stored = self._store(inspection_id, capture_id, data, analysis.crop_png)
+        stored = self._store(inspection_id, capture_id, data, examination)
         try:
-            with transaction(self._db) as db:
-                snapshot, discard = self._record(db, inspection_id, kind, source, capture_id, analysis, stored, claim)
+            with self._db.transaction() as db:
+                snapshot, discard = self._record(db, inspection_id, kind, source, capture_id, examination, stored)
+        except NoAnswer:
+            raise  # the record may be there all the same, and then it needs its photos
         except BaseException:
-            for item in stored:
-                self._evidence.delete(item.ref)
+            self._discard(stored.refs)
             raise
         self._discard(discard)
         return snapshot
 
     def confirm(self, inspection_id: str, capture_id: str, corrections: Identifiers | None = None) -> Snapshot:
-        with transaction(self._db) as db:
+        with self._db.transaction() as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             candidate = self._active(db, item, capture_id)
+            if corrections and candidate.kind is CaptureKind.PART:
+                raise CorrectionError("There is nothing to correct in a part photo. Confirm it or retake it.")
             confirmed = merge_corrections(candidate.raw, corrections)
             target = next_stage(item.stage, Command.CONFIRM, candidate.kind)
             repo.update_capture(db, replace(candidate, status=CaptureStatus.CONFIRMED, confirmed=confirmed,
                                             confirmed_at=now))
             changed = [name for name in ("part", "serial")
                        if getattr(confirmed, name) != getattr(candidate.raw, name)]
-            detail = f"{candidate.kind.capitalize()} confirmed by the inspector."
+            detail = f"{CONFIRMED[candidate.kind]} confirmed by the inspector."
             if changed:
                 detail += f" Corrected: {', '.join(changed)}."
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_confirmed",
@@ -187,7 +181,7 @@ class InspectionService:
             return self._snapshot(db, inspection_id)
 
     def retake(self, inspection_id: str, capture_id: str) -> Snapshot:
-        with transaction(self._db) as db:
+        with self._db.transaction() as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             candidate = self._active(db, item, capture_id)
             target = next_stage(item.stage, Command.RETAKE, candidate.kind)
@@ -195,73 +189,34 @@ class InspectionService:
                            for c in repo.list_captures(db, inspection_id))
             if candidate.kind is CaptureKind.CERTIFICATE and reviewed:
                 target = Stage.REVIEW_READY  # a replacement was rejected; the confirmed certificate stands
-            repo.update_capture(db, replace(candidate, status=CaptureStatus.REJECTED, crop_ref=None))
+            repo.reject_capture(db, candidate)
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_retaken",
-                              f"{candidate.kind.capitalize()} reading rejected. Retake requested.", now,
+                              f"{REJECTED[candidate.kind]} rejected. Retake requested.", now,
                               item.stage, target)
             self._refresh(db, inspection_id, now)
             snapshot = self._snapshot(db, inspection_id)
-        self._discard((candidate.crop_ref,))
+        self._discard(candidate.crop_refs)
         return snapshot
 
-    # iMessage photos -------------------------------------------------------
-
-    def expect_photo(self, inspection_id: str, kind: CaptureKind) -> Snapshot:
-        with transaction(self._db) as db:
-            now, item = self._clock(), repo.get_inspection(db, inspection_id)
-            self._require_capture(item, kind)
-            repo.arm_photo_request(db, PhotoRequest(inspection_id, kind, now, now + PHOTO_WINDOW_SECONDS,
-                                                    uuid.uuid4().hex))
-            repo.append_event(db, item, "photo_expected",
-                              f"Expecting one {kind} photo from the verified test phone for 10 minutes.", now)
-            return self._snapshot(db, inspection_id)
-
-    def claim_inbound(self, photo: InboundPhoto, allowed_sender: str) -> InboundClaim | None:
-        """Match a verified inbound photo to the single armed request, without consuming it."""
-        if not allowed_sender or photo.sender != allowed_sender:
-            return None
-        with transaction(self._db) as db:
-            if repo.seen_inbound(db, photo.event_id):
-                raise DuplicateEvent(photo.event_id)
-            request = repo.active_photo_request(db)
-        now = self._clock()
-        if (request is None or now >= request.expires_at
-                or photo.sent_at < request.armed_at - CLOCK_SKEW_SECONDS):
-            return None
-        return InboundClaim(request.inspection_id, request.kind, photo.event_id, request.token)
-
-    def mark_inbound_seen(self, event_id: str) -> None:
-        """Record a terminally handled event (e.g. unreadable photo) so replays are ignored."""
-        with transaction(self._db) as db:
-            if not repo.seen_inbound(db, event_id):
-                repo.record_inbound(db, event_id, self._clock())
-
-    # Call lifecycle and notes (never change the inspection stage) ---------
-
-    def update_call(self, inspection_id: str, status: CallStatus, detail: str,
-                    call_id: str | None = None, room_id: str | None = None) -> Snapshot:
-        with transaction(self._db) as db:
-            now, item = self._clock(), repo.get_inspection(db, inspection_id)
-            updated = replace(item, call_status=status, call_id=call_id or item.call_id,
-                              room_id=room_id or item.room_id)
-            repo.append_event(db, updated, f"call_{status}", detail, now)
-            return self._snapshot(db, inspection_id)
+    # Notes (never change the inspection stage) -----------------------------
 
     def note(self, inspection_id: str, kind: str, detail: str) -> None:
-        with transaction(self._db) as db:
+        with self._db.transaction() as db:
             repo.append_event(db, repo.get_inspection(db, inspection_id), kind, detail, self._clock())
 
     # Internals -------------------------------------------------------------
 
-    def _snapshot(self, db: sqlite3.Connection, inspection_id: str) -> Snapshot:
+    def _snapshot(self, db: Connection, inspection_id: str) -> Snapshot:
         item = repo.get_inspection(db, inspection_id)
         rule, captures = repo.get_rule(db, inspection_id), repo.list_captures(db, inspection_id)
         findings = repo.list_findings(db, inspection_id)
         partial = Snapshot(item, rule, captures, findings, repo.list_events(db, inspection_id),
-                           review_status(findings), None)
-        return replace(partial, issuer_draft=issuer_request_draft(partial.confirmed(CaptureKind.CERTIFICATE), rule))
+                           review_status(findings), None, None)
+        tag, certificate = partial.confirmed(CaptureKind.TAG), partial.confirmed(CaptureKind.CERTIFICATE)
+        return replace(partial, issuer_draft=issuer_request_draft(certificate, rule),
+                       judgement=judge(tag, certificate, rule, partial.confirmed(CaptureKind.PART)))
 
-    def _refresh(self, db: sqlite3.Connection, inspection_id: str, now: float) -> None:
+    def _refresh(self, db: Connection, inspection_id: str, now: float) -> None:
         captures = repo.list_captures(db, inspection_id)
 
         def latest(kind: CaptureKind, statuses: set[CaptureStatus]) -> Capture | None:
@@ -281,7 +236,7 @@ class InspectionService:
             raise WorkflowError(f"A {kind} capture is not expected while the inspection is {item.stage}.")
 
     @staticmethod
-    def _active(db: sqlite3.Connection, item: Inspection, capture_id: str) -> Capture:
+    def _active(db: Connection, item: Inspection, capture_id: str) -> Capture:
         if item.active_capture_id != capture_id:
             raise StaleCapture("That capture is no longer the active candidate. Reload and review the latest one.")
         candidate = repo.get_capture(db, item.id, capture_id)
@@ -289,69 +244,68 @@ class InspectionService:
             raise StaleCapture("That capture was already resolved.")
         return candidate
 
-    def _analyze(self, kind: CaptureKind, data: bytes) -> _Analysis:
-        if kind is CaptureKind.TAG:
-            tag = self._read_tag(data)
-            return _Analysis(Identifiers(tag.part, tag.serial), None, "Training QR decoded.", (), None)
-        cert = self._read_certificate(data)
-        return _Analysis(Identifiers(cert.part, cert.serial, cert.description), cert.visibility, cert.reason,
-                         cert.observations, cert.crop_png)
+    def _read(self, ref: str | None) -> bytes:
+        if ref is None:
+            raise NotFound("Evidence was not retained for this capture.")
+        try:
+            return self._evidence.read(ref)
+        except EvidenceError as error:
+            raise NotFound("Evidence file is not available.") from error
 
-    def _store(self, inspection_id: str, capture_id: str, data: bytes,
-               crop_png: bytes | None) -> tuple[StoredFile, ...]:
-        original = self._evidence.save(inspection_id, capture_id, f"original.{image_type(data)}", data)
-        if crop_png is None:
-            return (original,)
-        return original, self._evidence.save(inspection_id, capture_id, "crop.png", crop_png)
+    def _store(self, inspection_id: str, capture_id: str, data: bytes, examination: Examination) -> _Evidence:
+        original, main = f"original.{image_type(data)}", examination.crop_png
 
-    def _consume_claim(self, db: sqlite3.Connection, inspection_id: str, claim: InboundClaim, now: float) -> None:
-        if repo.seen_inbound(db, claim.event_id):
-            raise DuplicateEvent(claim.event_id)
-        request = repo.active_photo_request(db)
-        if (request is None or request.token != claim.token or request.inspection_id != inspection_id
-                or now >= request.expires_at):
-            raise SupersededRequest("The photo request changed while the attachment was processed.")
-        repo.record_inbound(db, claim.event_id, now)
-        repo.clear_photo_request(db)
+        def name(finding: AgentFinding) -> str:  # a finding that shows the photo's main crop shares its file
+            return CROP_NAME if finding.crop.png == main else f"{finding.subject}.png"
 
-    def _record(self, db: sqlite3.Connection, inspection_id: str, kind: CaptureKind, source: CaptureSource,
-                capture_id: str, analysis: _Analysis, stored: tuple[StoredFile, ...],
-                claim: InboundClaim | None) -> tuple[Snapshot, tuple[str | None, ...]]:
+        crops = {name(finding): finding.crop.png for finding in examination.findings if finding.crop}
+        stored = self._evidence.save_all(inspection_id, capture_id, {
+            original: data, **({CROP_NAME: main} if main else {}), **crops})
+
+        def filed(finding: AgentFinding) -> AgentFinding:
+            if finding.crop is None:
+                return finding
+            return replace(finding, crop=EvidenceCrop(finding.crop.sha256, ref=stored[name(finding)].ref))
+
+        return _Evidence(stored[original], stored.get(CROP_NAME), tuple(map(filed, examination.findings)),
+                         frozenset(item.ref for item in stored.values()))
+
+    def _record(self, db: Connection, inspection_id: str, kind: CaptureKind, source: CaptureSource,
+                capture_id: str, examination: Examination,
+                stored: _Evidence) -> tuple[Snapshot, frozenset[str]]:
         now, item = self._clock(), repo.get_inspection(db, inspection_id)
         self._require_capture(item, kind)
-        if claim is not None:
-            self._consume_claim(db, inspection_id, claim, now)
-        usable = analysis.visibility is not Visibility.RETAKE
-        crop = stored[1] if len(stored) > 1 else None
+        usable, crop = examination.visibility is not Visibility.RETAKE, stored.crop
         repo.insert_capture(db, Capture(
             capture_id, inspection_id, kind, source, CaptureStatus.PENDING if usable else CaptureStatus.UNUSABLE,
-            now, analysis.identifiers, None, None, analysis.visibility, analysis.reason, analysis.observations,
-            stored[0].sha256, crop.sha256 if crop else None, stored[0].ref, crop.ref if crop else None))
-        label, discard = SOURCE_LABELS[source], ()
+            now, examination.identifiers, None, None, examination.visibility, examination.reason,
+            examination.observations, stored.original.sha256, crop.sha256 if crop else None, stored.original.ref,
+            crop.ref if crop else None))
+        repo.insert_agent_findings(db, capture_id, stored.findings)
+        label, discard = SOURCE_LABELS[source], frozenset()
         if not usable:
-            repo.append_event(db, item, "capture_unusable", f"{label}: {analysis.reason}", now)
+            repo.append_event(db, item, "capture_unusable", f"{label}: {examination.reason}", now)
         else:
             if item.active_capture_id:
                 previous = repo.get_capture(db, inspection_id, item.active_capture_id)
-                repo.update_capture(db, replace(previous, status=CaptureStatus.REJECTED, crop_ref=None))
+                repo.reject_capture(db, previous)
                 item = repo.append_event(db, item, "capture_superseded",
                                          "A newer capture replaced the unconfirmed candidate.", now)
-                discard = (previous.crop_ref,)
+                discard = previous.crop_refs
             target = next_stage(item.stage, Command.CAPTURE, kind)
-            ids = analysis.identifiers
+            ids = examination.identifiers
             detail = (f"{label}: tag reads part {ids.part}, serial {ids.serial}. Awaiting confirmation."
-                      if kind is CaptureKind.TAG else f"{label}: {analysis.reason} Awaiting confirmation.")
+                      if kind is CaptureKind.TAG else f"{label}: {examination.reason} Awaiting confirmation.")
             repo.append_event(db, replace(item, stage=target, active_capture_id=capture_id), "capture_recorded",
                               detail, now, item.stage, target)
         self._refresh(db, inspection_id, now)
         return self._snapshot(db, inspection_id), discard
 
-    def _discard(self, refs: tuple[str | None, ...]) -> None:
-        """Delete rejected crops after commit. A failure here must not undo a committed change."""
-        for ref in refs:
-            if not ref:
-                continue
-            try:
-                self._evidence.delete(ref)
-            except OSError as error:
-                log.warning("Could not delete rejected evidence %s (%s).", ref, type(error).__name__)
+    def _discard(self, refs: Collection[str]) -> None:
+        """Delete photos and crops that no record refers to. A failure must not hide what happened before."""
+        if not refs:
+            return
+        try:
+            self._evidence.delete_all(refs)
+        except (EvidenceError, StorageUnavailable) as error:
+            log.warning("Could not delete evidence %s (%s).", ", ".join(sorted(refs)), type(error).__name__)

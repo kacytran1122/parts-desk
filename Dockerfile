@@ -1,15 +1,31 @@
-FROM python:3.12-slim-bookworm
-COPY --from=ghcr.io/astral-sh/uv:0.11.23 /uv /usr/local/bin/uv
+FROM ghcr.io/astral-sh/uv:0.11.23@sha256:d0a0a753ab981624b49c97abc98821c1c09f4ca69d1ef5cee69c501be3d88479 AS uv
+
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS base
+COPY --from=uv /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    espeak-ng fonts-dejavu-core libgl1 libglib2.0-0 util-linux \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --uid 1000 --create-home partsdesk
+    libgl1 libglib2.0-0 util-linux \
+    && rm -rf /var/lib/apt/lists/*
+ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 UV_LINK_MODE=copy
+
+# Builds the part model from checked weights. PyTorch stays behind in this stage.
+FROM base AS part-model
+WORKDIR /build
+COPY scripts/export_part_model.py scripts/export_part_model.py.lock scripts/part_prompts.npz scripts/
+COPY src/partsdesk/vision/prompts.py src/partsdesk/vision/
+RUN uv run --locked --script scripts/export_part_model.py /build/part-model.onnx
+
+FROM base
+LABEL org.opencontainers.image.source=https://github.com/kacytran1122/parts-desk \
+      org.opencontainers.image.licenses=AGPL-3.0-only
+RUN useradd --uid 1000 --create-home partsdesk
 WORKDIR /app
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock LICENSE ./
 COPY src ./src
-RUN uv sync --frozen --no-dev --extra facetime
+# Compiled now, because the app's own user cannot write here. It makes a cold start faster.
+RUN UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev
+COPY --from=part-model /build/part-model.onnx ./part-model.onnx
 COPY deploy/start.sh /usr/local/bin/partsdesk-start
 RUN chmod 755 /usr/local/bin/partsdesk-start
-ENV PYTHONUNBUFFERED=1 PARTS_DESK_DATA_DIR=/var/data PARTS_DESK_LIVE=0 PORT=8000
+ENV PYTHONUNBUFFERED=1 PARTS_DESK_DATA_DIR=/var/data PARTS_DESK_PART_MODEL=/app/part-model.onnx PORT=8000
 EXPOSE 8000
 CMD ["/usr/local/bin/partsdesk-start"]

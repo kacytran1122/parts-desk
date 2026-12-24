@@ -1,25 +1,25 @@
 [project]
 name = "parts-desk"
 version = "0.3.0"
-description = "Training receiving-inspection worksheet: FaceTime tag capture, iMessage certificate photo, independent evidence findings."
+description = "Training receiving-inspection worksheet: part tag, release certificate and independent evidence findings."
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "fastapi>=0.162,<1",
   "uvicorn>=0.54,<1",
-  "httpx>=0.28,<1",
   "pydantic>=2.14,<3",
   "pillow>=13,<14",
   "numpy>=2.4,<3",
   "opencv-python>=4.11,<5",
+  "onnxruntime>=1.20,<2",
   "rapidocr-onnxruntime==1.4.4",
   "python-multipart>=0.0.33",
+  "psycopg[binary]>=3.3,<4",
 ]
 
-[project.optional-dependencies]
-facetime = ["livekit>=1.2,<2", "livekit-api>=1.2,<2"]
-
 [dependency-groups]
-dev = ["pytest>=8", "pytest-cov>=6"]
+dev = ["httpx>=0.28,<1", "pytest>=8", "pytest-cov>=6"]
 
 [build-system]
 requires = ["hatchling"]
@@ -30,6 +30,7 @@ packages = ["src/partsdesk"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]  # the tests use the same drawings as the training photos
 addopts = "-q"
 
 [tool.ruff]
@@ -47,9 +48,6 @@ ignore = ["B008"]
 
 [tool.coverage.run]
 source = ["partsdesk"]
-# The LiveKit media worker needs a live room and the Chert bridge; it is
-# exercised in the rehearsal checklist, and its pure helpers are unit tested.
-omit = ["*/partsdesk/live/worker.py"]
 
 [tool.coverage.report]
 show_missing = true

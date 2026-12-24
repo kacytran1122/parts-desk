@@ -1,0 +1,321 @@
+/* The order counts: what every page shares, then this page, then everything that moves. *//* What every page shares: colors, type, buttons and the navbar. Everything that moves is in motion.css.
+ *
+ * The layout of the navbar and the footer is the author's own work, first made for Fluent.
+ */
+@font-face { font-family: Nunito; src: url("/static/fonts/nunito-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Nunito; src: url("/static/fonts/nunito-700.woff2") format("woff2"); font-weight: 600 900; font-display: swap; }
+
+/* A receiving bench by day: white paper, manila tags, and the orange that makes things stand out around aircraft. */
+:root {
+  color-scheme: light;
+  --page: #f5f8fd; --sheet: #fff; --well: #f0f4fb; --wash: #e6edf9; --panel: #ffdf9e;
+  --edge: #d5dfef; --field-line: #6a7a99;
+  --ink: #1a2540; --faded: #52607c;
+  --signal: #d2430a; --signal-low: #9c2e02; --signal-text: #b03503; --flare: #f0560a;
+  --grid-line: rgb(26 37 64 / 0.045); --lamp: rgb(255 222 158 / 0.5); --shade: rgb(26 37 64 / 0.12);
+  --good: #166534; --good-bg: #dcfce7; --good-line: #86efac;
+  --warn: #92400e; --warn-bg: #fef3c7; --warn-line: #fcd34d;
+  --info: #5b21b6; --info-bg: #ede9fe; --info-line: #c4b5fd;
+  --lit: inset 0 2px 0 rgb(255 255 255 / 0.28), inset 0 -3px 0 rgb(0 0 0 / 0.2);
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* The same bench at night. */
+:root.dark {
+  color-scheme: dark;
+  --page: #0d1423; --sheet: #162036; --well: #111a2d; --wash: #213050; --panel: #26365a;
+  --edge: #2d3d5e; --field-line: #7b8cb0;
+  --ink: #edf2fb; --faded: #a9b6cf;
+  --signal: #cb4407; --signal-low: #7a2500; --signal-text: #ffb185; --flare: #ff7d36;
+  --grid-line: rgb(169 182 207 / 0.05); --lamp: rgb(255 125 54 / 0.13); --shade: rgb(0 0 0 / 0.45);
+  --good: #86efac; --good-bg: #052e16; --good-line: #166534;
+  --warn: #fcd34d; --warn-bg: #451a03; --warn-line: #b45309;
+  --info: #c4b5fd; --info-bg: #2a1065; --info-line: #6d28d9;
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* Whatever the page scrolls to, or the focus lands on, stays clear of the navbar. */
+html { scroll-padding-top: 100px; -webkit-text-size-adjust: 100%; }
+body {
+  position: relative; isolation: isolate; min-height: 100vh; margin: 0; overflow-x: clip;
+  background: var(--page); color: var(--ink);
+  font: 400 16px/1.6 Nunito, system-ui, sans-serif;
+}
+/* Graph paper under everything, and a lamp in the corner. */
+body::before {
+  content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 88% 8%, var(--lamp), transparent 26rem),
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 28px 28px;
+}
+h1, h2, h3, p, dl, dd, ol, ul, figure { margin: 0; }
+h1, h2, h3 { font-weight: 800; text-wrap: balance; }
+p { text-wrap: pretty; }
+a { color: var(--signal-text); font-weight: 700; text-underline-offset: 3px; }
+button, input, select { font: inherit; color: inherit; }
+button, summary, select { cursor: pointer; }
+img { display: block; max-width: 100%; height: auto; }
+:focus-visible { outline: 3px solid var(--signal-text); outline-offset: 3px; }
+
+.wrap { width: min(100% - 40px, 1180px); margin-inline: auto; }
+.skip-link { position: fixed; z-index: 1000; top: -60px; left: 16px; padding: 10px 16px; border-radius: 0 0 14px 14px; background: var(--sheet); }
+.skip-link:focus { top: 0; }
+.eyebrow { color: var(--signal-text); font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.lead { max-width: 610px; margin-top: 24px; color: var(--faded); font-size: 17px; line-height: 1.7; text-wrap: pretty; }
+
+/* Buttons are built like the lit push-buttons of a cockpit: bright along the top, dark along the bottom, hollow while
+   pressed. On a touch screen, a hover style would stay on after the tap. */
+.cta, .cta-quiet {
+  display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 10px;
+  padding: 10px 22px 12px; border: 2px solid var(--signal-low); border-radius: 14px;
+  background: var(--signal); box-shadow: var(--lit); color: #fff;
+  font-size: 15px; font-weight: 800; line-height: 1.2; text-align: center; text-decoration: none;
+}
+.cta-quiet { border-color: var(--edge); background: var(--sheet); box-shadow: inset 0 -3px 0 var(--wash); color: var(--ink); }
+.cta:active { background: var(--signal-low); box-shadow: inset 0 4px 6px rgb(0 0 0 / 0.35); }
+.cta-quiet:active { background: var(--wash); box-shadow: inset 0 4px 6px var(--shade); }
+@media (hover: hover) {
+  .cta:hover:not(:active) { background: color-mix(in srgb, var(--signal) 78%, var(--signal-low)); }
+  .cta-quiet:hover { border-color: var(--flare); }
+}
+
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--wash); color: var(--signal-text); font-size: 12px; font-weight: 800; white-space: nowrap; }
+
+/* A finding always shows its words. Color only repeats them. */
+.tone { display: inline-flex; width: fit-content; align-items: center; gap: 7px; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet); color: var(--faded); font-size: 13px; font-weight: 800; line-height: 1.35; }
+.tone::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
+.tone[data-tone="good"] { border-color: var(--good-line); background: var(--good-bg); color: var(--good); }
+.tone[data-tone="warn"] { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+.tone[data-tone="info"] { border-color: var(--info-line); background: var(--info-bg); color: var(--info); }
+
+/* Point at a card or a picture, and it gets the corner marks of a viewfinder. This site is about looking closely. */
+.step-card, .picture-frame, .picture { position: relative; }
+:is(.step-card, .picture-frame, .picture)::after {
+  --corner: linear-gradient(#000 0 0) no-repeat;
+  content: ""; position: absolute; inset: 7px; border: 3px solid var(--flare); border-radius: 16px; opacity: 0; pointer-events: none;
+  mask: var(--corner) 0 0 / 25px 25px, var(--corner) 100% 0 / 25px 25px, var(--corner) 0 100% / 25px 25px, var(--corner) 100% 100% / 25px 25px;
+}
+@media (hover: hover) { :is(.step-card, .picture-frame, .picture):hover::after { opacity: 1; } }
+
+/* Navbar */
+.navbar { position: sticky; z-index: 900; top: 0; border-bottom: 1px solid var(--edge); background: color-mix(in srgb, var(--page) 92%, transparent); box-shadow: 0 8px 24px rgb(26 37 64 / 0.06); backdrop-filter: blur(12px); }
+.navbar-inner { position: relative; display: flex; min-height: 76px; align-items: center; gap: 18px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 20px; font-weight: 800; text-decoration: none; }
+.brand img { width: 42px; height: 42px; }
+.brand span { white-space: nowrap; }
+.navbar .spacer { margin-left: auto; }
+.navbar .cta { min-height: 44px; padding: 8px 18px 10px; font-size: 14px; }
+
+/* One disc, half of it dark. It turns over with the theme. */
+.theme-switch { display: grid; width: 46px; height: 46px; flex: none; place-items: center; padding: 0; border: 2px solid var(--edge); border-radius: 50%; background: var(--sheet); }
+.theme-switch svg { width: 24px; height: 24px; }
+.dark .theme-switch svg { rotate: 180deg; }
+.theme-switch:active { background: var(--wash); }
+@media (hover: hover) { .theme-switch:hover { border-color: var(--flare); } }
+
+/* Footer */
+.footer { display: grid; grid-template-columns: 1fr minmax(0, 1.6fr) 1fr; align-items: center; gap: 24px; margin-top: 80px; padding: 34px 0 50px; border-top: 2px solid var(--edge); }
+.footer p { color: var(--faded); font-size: 13px; text-align: center; }
+.footer nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 18px; font-size: 14px; }
+
+@media (max-width: 620px) {
+  .wrap { width: min(100% - 28px, 1180px); }
+  .navbar-inner { min-height: 66px; gap: 10px; }
+  .brand { gap: 8px; font-size: 18px; }
+  .brand img { width: 38px; height: 38px; }
+  .navbar .cta { display: none; } /* the same button is right below */
+  .footer { grid-template-columns: 1fr; justify-items: center; margin-top: 56px; }
+}
+@media (max-width: 350px) {
+  .navbar-inner { gap: 8px; }
+  .brand { gap: 7px; font-size: 16px; }
+}
+
+/* On a screen this short, such as a phone held sideways, the navbar scrolls with the page. */
+@media (max-height: 480px) {
+  html { scroll-padding-top: 16px; }
+  .navbar { position: relative; }
+}
+/* The landing page: one picture for each idea, and few words. Its layout and the tilted frames are the author's own work,
+ * first made for Fluent.
+ */
+main { overflow-x: clip; } /* the circles and the tag reach past the edge of a phone */
+.hero { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(460px, 1.08fr); align-items: center; gap: clamp(38px, 7vw, 88px); padding: 84px 0 110px; }
+.hero h1 { max-width: 620px; font-size: clamp(44px, 5.6vw, 76px); letter-spacing: -0.05em; line-height: 0.98; }
+.hero h1 span { display: block; color: var(--flare); }
+.hero .lead { max-width: 470px; font-size: 19px; text-wrap: balance; }
+.hero .cta { min-height: 60px; margin-top: 32px; padding-inline: 32px; font-size: 18px; }
+.promise { margin-top: 18px; color: var(--faded); font-size: 14px; font-weight: 700; }
+
+.hero-visual { position: relative; min-width: 0; padding: 20px; border: 2px solid var(--panel); border-radius: 32px; background: linear-gradient(145deg, var(--panel), var(--page)); box-shadow: 16px 18px 0 var(--panel), 0 24px 80px var(--shade); transform: rotate(1.25deg); }
+.hero-visual::before, .hero-visual::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; }
+.hero-visual::before { top: -42px; right: -42px; width: 120px; height: 120px; background: var(--flare); opacity: 0.45; }
+.hero-visual::after { bottom: -32px; left: -32px; width: 72px; height: 72px; background: var(--flare); opacity: 0.25; }
+
+.browser-frame, .picture-frame { overflow: clip; border: 2px solid rgb(26 37 64 / 0.12); border-radius: 20px; background: #fff; box-shadow: 0 20px 42px rgb(26 37 64 / 0.12); }
+.frame-bar { display: flex; min-height: 36px; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid rgb(26 37 64 / 0.1); background: #f0f4fb; }
+.frame-bar span { width: 8px; height: 8px; border-radius: 50%; background: #f0560a; }
+.frame-bar span:nth-child(2) { background: #ffc24d; }
+.frame-bar span:nth-child(3) { background: #a9b9d6; }
+
+/* The opening moment: the tag's numbers are found on the paper, then the empty section is. */
+.sheet { position: relative; }
+.sheet img { width: 100%; }
+.mark { position: absolute; border: 2px solid var(--good-line); border-radius: 8px; background: color-mix(in srgb, #22c55e 13%, transparent); }
+.mark-part { top: 43.9%; left: 7.7%; width: 42.8%; height: 7.7%; }
+.mark-serial { top: 51.7%; left: 7.7%; width: 38.3%; height: 7.7%; }
+.mark-footer { top: 70.6%; left: 10.3%; display: grid; width: 79.2%; height: 17.3%; place-items: center; border: 3px dashed #d2430a; border-radius: 12px; background: rgb(240 86 10 / 0.09); }
+.mark b { color: #b03503; font-size: clamp(12px, 1.25vw, 17px); font-style: normal; }
+
+/* A shop tag on its string. Paper keeps its color in the dark theme. */
+.hang-tag { --tag: #ffcf6b; --tag-ink: #1a2540; --string: #d2430a; position: absolute; z-index: 2; top: -58px; left: -40px; width: 172px; padding: 40px 18px 15px; background: var(--tag); color: var(--tag-ink); clip-path: polygon(-20% -60%, 120% -60%, 120% -2px, 78% -2px, 78% 0, 100% 15%, 100% 100%, 0 100%, 0 15%, 22% 0, 22% -2px, -20% -2px); transform: rotate(-7deg); transform-origin: 50% -34px; }
+.hang-tag::before { content: ""; position: absolute; top: 13px; left: calc(50% - 9px); width: 18px; height: 18px; border: 3px solid var(--string); border-radius: 50%; background: var(--page); }
+.hang-tag svg { position: absolute; top: -38px; left: calc(50% - 30px); width: 60px; height: 64px; fill: none; stroke: var(--string); stroke-width: 2.5; stroke-linecap: round; }
+.hang-tag p + p { margin-top: 5px; }
+.hang-tag small { display: block; color: rgb(26 37 64 / 0.8); font-size: 10px; font-weight: 800; line-height: 1.3; }
+.hang-tag b { font: 700 18px/1.2 var(--mono); }
+
+.result-note { position: absolute; z-index: 2; right: -26px; bottom: -30px; padding: 14px 18px; border: 2px solid var(--signal); border-radius: 20px 20px 6px 20px; background: var(--sheet); box-shadow: 7px 8px 0 var(--signal); color: var(--ink); transform: rotate(1.5deg); }
+.result-note p:first-child { display: flex; gap: 9px; font-size: 17px; line-height: 1.35; white-space: nowrap; }
+.result-note p:last-child { color: var(--faded); font-size: 13px; }
+.result-note strong:first-child { color: var(--good); }
+.result-note strong:last-child { color: var(--signal-text); }
+
+.section { padding: 84px 0; }
+.section h2, .final-cta h2 { font-size: clamp(34px, 4vw, 48px); letter-spacing: -0.035em; line-height: 1.08; }
+
+/* Three cards, each with a piece of the bench. The papers on it are those of one training case. */
+.step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 36px; padding: 0; list-style: none; }
+.step-card { padding: 14px 14px 28px; border: 2px solid var(--edge); border-radius: 28px; background: var(--sheet); }
+.step-card h3 { margin: 22px 12px 4px; font-size: 22px; line-height: 1.25; }
+.step-card h3 span { margin-right: 5px; color: var(--flare); }
+.step-card > p { margin-inline: 12px; color: var(--faded); }
+.bench { position: relative; display: grid; height: 220px; overflow: clip; place-content: center; gap: 12px; border: 2px solid var(--edge); border-radius: 16px; background: var(--wash); }
+.bench img, .strips p { background: #fff; box-shadow: 0 3px 6px rgb(26 37 64 / 0.1), 0 14px 28px rgb(26 37 64 / 0.16); }
+.tag-photo { width: 270px; border-radius: 8px; rotate: -4deg; }
+.paper-photo { position: absolute; top: -88px; left: 26px; width: 620px; max-width: none; rotate: 2deg; }
+.strips p { display: flex; width: 270px; align-items: baseline; justify-content: space-between; padding: 9px 16px; border-radius: 8px; color: #1a2540; }
+.strips p:first-child { rotate: -2deg; }
+.strips p:nth-child(2) { rotate: 1deg; }
+.strips small { font-size: 13px; font-weight: 700; }
+.strips b { font: 700 25px/1.3 var(--mono); }
+.strips mark { border-radius: 5px; background: #ffcf6b; color: inherit; }
+.strips .tone { justify-self: center; }
+
+/* The part on the bench, with what the app found in this photo. The numbers on it lead to the list. */
+.part-story { --found: #d2430a; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); grid-template-rows: auto auto; gap: 30px clamp(38px, 6vw, 80px); }
+.part-story .picture-frame { grid-area: 1 / 1 / 3; align-self: center; box-shadow: 12px 14px 0 var(--panel), 0 20px 42px rgb(26 37 64 / 0.1); transform: rotate(-1deg); }
+.picture-frame::after { inset: 45px 9px 9px; } /* the viewfinder frames the picture, not the bar above it */
+.part-intro { align-self: end; }
+.part-intro p { margin-top: 14px; color: var(--faded); }
+.found { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.found .shape { stroke: #ffd700; stroke-width: 7; }
+.found .outline { stroke: #fff; stroke-width: 7; stroke-dasharray: 1 17; }
+.found .limits { stroke: rgb(255 255 255 / 0.7); stroke-width: 3; }
+.found .size { stroke: #fff; stroke-width: 5; marker-start: url("#arrow"); marker-end: url("#arrow"); }
+.found marker { fill: #fff; }
+.found rect { fill: #1a2540; }
+.found circle { fill: var(--found); stroke: #fff; stroke-width: 6; }
+.found text { fill: #fff; font: 800 44px Nunito, system-ui, sans-serif; text-anchor: middle; }
+.legend { display: grid; gap: 16px; padding: 0; counter-reset: found; list-style: none; }
+.legend li { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; counter-increment: found; }
+.legend li::before { content: counter(found); display: grid; width: 36px; height: 36px; grid-row: 1 / 3; align-self: center; place-items: center; border-radius: 50%; background: var(--found); color: #fff; font-size: 17px; font-weight: 800; }
+.legend h3 { font-size: 18px; line-height: 1.3; }
+.legend p { color: var(--faded); line-height: 1.45; }
+.limit { width: fit-content; margin-top: 24px; padding: 12px 18px; border: 2px solid var(--warn-line); border-radius: 16px; background: color-mix(in srgb, var(--warn-bg) 60%, var(--sheet)); font-weight: 700; line-height: 1.45; text-wrap: balance; }
+
+.final-cta { margin-top: 40px; padding: 58px 40px 62px; border: 2px solid var(--flare); border-radius: 30px; background: radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--sheet) 65%, transparent), transparent 14rem), var(--panel); text-align: center; }
+.final-cta .cta { min-height: 56px; margin-top: 26px; padding-inline: 28px; font-size: 17px; }
+
+@media (max-width: 1280px) {
+  .result-note { right: -4px; }
+}
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr; gap: 118px; padding: 60px 0 90px; }
+  .hero-copy { text-align: center; }
+  .hero h1, .hero .lead { margin-inline: auto; }
+  .hero-visual { width: min(100%, 650px); margin-inline: auto; transform: none; }
+  .hang-tag { left: -8px; }
+  .result-note { right: 6px; }
+  .step-grid, .part-story { grid-template-columns: 1fr; }
+  .part-story .picture-frame { grid-area: auto; }
+  .step-card { display: grid; grid-template: 1fr 1fr / 330px 1fr; column-gap: 14px; padding-bottom: 14px; }
+  .bench { grid-row: 1 / 3; }
+  .step-card h3 { align-self: end; }
+}
+@media (max-width: 620px) {
+  .hero { padding: 46px 0 84px; }
+  .hero .cta, .final-cta .cta { width: 100%; }
+  .hero-visual { padding: 10px; border-radius: 24px; box-shadow: 8px 10px 0 var(--panel); }
+  .browser-frame { border-radius: 16px; }
+  .hang-tag { top: -66px; width: 146px; padding: 36px 14px 11px; }
+  .hang-tag b { font-size: 15px; }
+  .mark-footer { border-width: 2px; border-radius: 7px; }
+  .mark, .mark-part, .mark-serial { border-radius: 5px; }
+  .result-note { bottom: -50px; padding: 10px 14px; box-shadow: 5px 6px 0 var(--signal); transform: none; }
+  .result-note p:first-child { font-size: 15px; }
+  .section { padding: 56px 0; }
+  .step-card { display: block; padding-bottom: 28px; }
+  .bench { height: 190px; }
+  .paper-photo { top: -103px; }
+  .final-cta { padding: 42px 22px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+/* Everything on these pages that moves. It counts only for people who have not asked for less motion,
+ * so every page has to be complete without it.
+ *
+ * One idea runs through it: papers are laid on a bench, a tag swings on its string, and a camera finds its subject.
+ */
+:root {
+  --glide: cubic-bezier(0.2, 0.75, 0.25, 1);
+  /* A swing that dies down, 1 - e^(-4.4t) * cos(5πt): past the resting angle and back, less each time. */
+  --pendulum: linear(0, 0.34, 0.821, 1.221, 1.416, 1.396, 1.235, 1.036, 0.885, 0.823, 0.846, 0.919, 1, 1.056, 1.074, 1.059, 1.027, 0.994, 0.974, 0.97, 0.978, 0.992, 1.005, 1.012, 1);
+}
+html { scroll-behavior: smooth; }
+
+@keyframes arrive { from { opacity: 0; translate: 0 -14px; rotate: var(--lean, 0deg); } }
+@keyframes lay { from { translate: 0 46px; rotate: var(--lean, -3deg); } }
+@keyframes hang { from { rotate: 26deg; } }
+@keyframes find { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes stamp { from { opacity: 0; scale: 1.5; } }
+@keyframes trace { from { stroke-dashoffset: 1; } }
+@keyframes show { from { opacity: 0; } }
+@keyframes look { 25%, 75% { opacity: 1; scale: 1; } }
+@keyframes turn { to { rotate: 1turn; } }
+
+/* Answers to a hand */
+.cta, .cta-quiet, .theme-switch, .stepper li, input, select {
+  transition: color 140ms, background-color 140ms, border-color 140ms, box-shadow 80ms;
+}
+:is(.step-card, .picture-frame, .picture)::after { scale: 1.06; transition: opacity 140ms, scale 360ms var(--glide); }
+:is(.step-card, .picture-frame, .picture):hover::after { scale: 1; }
+.theme-switch svg { transition: rotate 460ms var(--glide); }
+
+/* The landing page opens: the tag drops in and swings, a marker finds its numbers on the paper, the result is stamped. */
+.hang-tag { transition: rotate 1700ms var(--pendulum); animation: hang 1700ms var(--pendulum); }
+.hero-visual:hover .hang-tag { rotate: 6deg; }
+.mark { animation: find 440ms var(--glide) backwards; }
+.mark-part { animation-delay: 600ms; }
+.mark-serial { animation-delay: 900ms; }
+.mark-footer { animation-delay: 1300ms; }
+.result-note { animation: stamp 240ms 1900ms cubic-bezier(0.6, 0, 0.9, 0.5) backwards; }
+
+/* While the page scrolls, papers are laid on the bench. They never fade, so nothing can stay hidden. */
+.bench > * { animation: lay var(--glide) both; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+.step-card:nth-child(even) .bench > * { --lean: 7deg; }
+/* The app's lines draw themselves around the part. */
+.part-story .picture-frame { view-timeline: --part-photo; }
+.found .shape > * { stroke-dasharray: 1; animation: trace linear both; animation-timeline: --part-photo; animation-range: cover 12% cover 28%; }
+.found :is(.limits, .size, .label) { animation: show linear both; animation-timeline: --part-photo; animation-range: cover 26% cover 32%; }
+/* A finger cannot point without pressing, so there the picture in the middle of the screen is the one in the viewfinder. */
+@media (hover: none) {
+  .picture-frame::after { animation: look linear both; animation-timeline: view(); animation-range: cover 36% cover 64%; }
+}
+
+/* The worksheet */
+.status:not(:empty) { animation: arrive 300ms var(--glide); }
+.candidate { --lean: -0.8deg; animation: arrive 460ms var(--glide); }
+#enlarged[open] { animation: arrive 300ms var(--glide); }
+[data-working]:is(.cta, .cta-quiet)::after { animation: turn 700ms linear infinite; } }

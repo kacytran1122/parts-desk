@@ -1,100 +1,85 @@
 """Settings from the environment. Values are never logged or returned by the API."""
 from __future__ import annotations
 
-import re
+import math
+import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
-from urllib.parse import urlsplit
 
-E164 = re.compile(r"\+[1-9][0-9]{7,14}")
 MIN_TOKEN_LENGTH = 24
-MESSAGING_KEYS = ("CHERT_TENANT", "CHERT_API_KEY", "CHERT_WEBHOOK_SECRET")
-FACETIME_KEYS = ("CHERT_PROJECT_ID", "CHERT_PROJECT_KEY", "CHERT_FACETIME_LINE_ID",
-                 "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
+MIN_QR_WIDTH, MAX_QR_WIDTH = 5, 500  # millimetres
+BOXER_PROGRAM = "run_boxer.py"
+DATABASE_NAME = "parts-desk-2.sqlite3"  # a new name, so a version 1 database is never opened
+POSTGRES = ("postgresql://", "postgres://")
+
+
+class SizeMethod(StrEnum):
+    QR = "qr"
+    BOXER = "boxer"
+
+
+def _number(text: str) -> float | None:
+    """Text that is no number becomes NaN, which `problems` reports."""
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return math.nan
 
 
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
-    ops_token: str = ""
-    live: bool = False
-    test_phone: str = ""
-    chert_tenant: str = ""
-    chert_api_key: str = ""
-    chert_webhook_secret: str = ""
-    chert_project_id: str = ""
-    chert_project_key: str = ""
-    chert_facetime_line_id: str = ""
-    livekit_url: str = ""
-    livekit_api_key: str = ""
-    livekit_api_secret: str = ""
+    ops_token: str = field(default="", repr=False)
+    database_url: str = field(default="", repr=False)  # cases and photos go to this Postgres, not to the data folder
+    part_model: Path | None = None
+    size_method: str = SizeMethod.QR
+    qr_width_mm: float | None = None  # of the printed training codes, without their white border
+    boxer_dir: Path | None = None
+    boxer_python: Path | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
         def value(name: str) -> str:
             return env.get(name, "").strip()
 
-        return cls(
-            data_dir=Path(value("PARTS_DESK_DATA_DIR") or "data"),
-            ops_token=value("PARTS_DESK_OPS_TOKEN"),
-            live=value("PARTS_DESK_LIVE") == "1",
-            test_phone=value("PARTS_DESK_TEST_PHONE"),
-            chert_tenant=value("CHERT_TENANT"),
-            chert_api_key=value("CHERT_API_KEY"),
-            chert_webhook_secret=value("CHERT_WEBHOOK_SECRET"),
-            chert_project_id=value("CHERT_PROJECT_ID"),
-            chert_project_key=value("CHERT_PROJECT_KEY"),
-            chert_facetime_line_id=value("CHERT_FACETIME_LINE_ID"),
-            livekit_url=value("LIVEKIT_URL"),
-            livekit_api_key=value("LIVEKIT_API_KEY"),
-            livekit_api_secret=value("LIVEKIT_API_SECRET"),
-        )
+        def path(name: str) -> Path | None:
+            return Path(value(name)) if value(name) else None
+
+        return cls(data_dir=path("PARTS_DESK_DATA_DIR") or Path("data"), ops_token=value("PARTS_DESK_OPS_TOKEN"),
+                   database_url=value("PARTS_DESK_DATABASE_URL"), part_model=path("PARTS_DESK_PART_MODEL"),
+                   size_method=value("PARTS_DESK_SIZE_METHOD") or SizeMethod.QR,
+                   qr_width_mm=_number(value("PARTS_DESK_QR_WIDTH_MM")),
+                   boxer_dir=path("PARTS_DESK_BOXER_DIR"), boxer_python=path("PARTS_DESK_BOXER_PYTHON"))
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "parts-desk.sqlite3"
+        return self.data_dir / DATABASE_NAME
 
     @property
     def evidence_dir(self) -> Path:
         return self.data_dir / "evidence"
 
-    @property
-    def phone_ready(self) -> bool:
-        return self.live and bool(E164.fullmatch(self.test_phone))
-
-    @property
-    def messaging_ready(self) -> bool:
-        return self.phone_ready and bool(self.chert_api_key and self.chert_webhook_secret and self.chert_tenant)
-
-    @property
-    def facetime_ready(self) -> bool:
-        return self.phone_ready and self._secure_livekit_url() and all((
-            self.chert_project_id, self.chert_project_key, self.chert_facetime_line_id,
-            self.livekit_api_key, self.livekit_api_secret,
-        ))
-
-    def _secure_livekit_url(self) -> bool:
-        try:
-            url = urlsplit(self.livekit_url)
-            return (url.scheme == "wss" and bool(url.hostname) and url.port in {None, 443} and
-                    url.username is None and url.password is None and not url.fragment)
-        except ValueError:
-            return False
-
     def problems(self) -> tuple[str, ...]:
         """Configuration problems that block a safe start (no values included)."""
-        issues = []
-        if self.ops_token and len(self.ops_token) < MIN_TOKEN_LENGTH:
-            issues.append(f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters.")
-        if self.live and not self.ops_token:
-            issues.append("PARTS_DESK_OPS_TOKEN is required when PARTS_DESK_LIVE=1.")
-        if self.live and not E164.fullmatch(self.test_phone):
-            issues.append("PARTS_DESK_TEST_PHONE must be one +E.164 number in live mode.")
-        if self.live:
-            for key in (*MESSAGING_KEYS, *FACETIME_KEYS):
-                if not getattr(self, key.lower()):
-                    issues.append(f"{key} is required when PARTS_DESK_LIVE=1.")
-            if self.livekit_url and not self._secure_livekit_url():
-                issues.append("LIVEKIT_URL must use wss with the default port or port 443 and no embedded credentials.")
-        return tuple(issues)
+        with_boxer = self.size_method == SizeMethod.BOXER
+        checks = (
+            (0 < len(self.ops_token) < MIN_TOKEN_LENGTH,
+             f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters."),
+            (self.database_url != "" and not self.database_url.startswith(POSTGRES),
+             f"PARTS_DESK_DATABASE_URL must start with {POSTGRES[0]}."),
+            (self.part_model is not None and not self.part_model.is_file(),
+             "PARTS_DESK_PART_MODEL does not point to a file."),
+            (self.size_method not in SizeMethod, "PARTS_DESK_SIZE_METHOD must be qr or boxer."),
+            (self.qr_width_mm is not None and not MIN_QR_WIDTH <= self.qr_width_mm <= MAX_QR_WIDTH,
+             f"PARTS_DESK_QR_WIDTH_MM must be a number of millimetres from {MIN_QR_WIDTH} to {MAX_QR_WIDTH}."),
+            (with_boxer and not (self.boxer_dir and (self.boxer_dir / BOXER_PROGRAM).is_file()),
+             f"PARTS_DESK_BOXER_DIR does not point to a folder with {BOXER_PROGRAM}."),
+            (with_boxer and not (self.boxer_python and self.boxer_python.is_file()
+                                 and os.access(self.boxer_python, os.X_OK)),
+             "PARTS_DESK_BOXER_PYTHON does not point to a program."),
+            (with_boxer and (self.part_model is None or self.qr_width_mm is None),
+             "PARTS_DESK_SIZE_METHOD=boxer also needs PARTS_DESK_PART_MODEL and PARTS_DESK_QR_WIDTH_MM."),
+        )
+        return tuple(message for wrong, message in checks if wrong)

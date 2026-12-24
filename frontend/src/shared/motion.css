@@ -1,0 +1,56 @@
+/* Everything on these pages that moves. It counts only for people who have not asked for less motion,
+ * so every page has to be complete without it.
+ *
+ * One idea runs through it: papers are laid on a bench, a tag swings on its string, and a camera finds its subject.
+ */
+:root {
+  --glide: cubic-bezier(0.2, 0.75, 0.25, 1);
+  /* A swing that dies down, 1 - e^(-4.4t) * cos(5πt): past the resting angle and back, less each time. */
+  --pendulum: linear(0, 0.34, 0.821, 1.221, 1.416, 1.396, 1.235, 1.036, 0.885, 0.823, 0.846, 0.919, 1, 1.056, 1.074, 1.059, 1.027, 0.994, 0.974, 0.97, 0.978, 0.992, 1.005, 1.012, 1);
+}
+html { scroll-behavior: smooth; }
+
+@keyframes arrive { from { opacity: 0; translate: 0 -14px; rotate: var(--lean, 0deg); } }
+@keyframes lay { from { translate: 0 46px; rotate: var(--lean, -3deg); } }
+@keyframes hang { from { rotate: 26deg; } }
+@keyframes find { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes stamp { from { opacity: 0; scale: 1.5; } }
+@keyframes trace { from { stroke-dashoffset: 1; } }
+@keyframes show { from { opacity: 0; } }
+@keyframes look { 25%, 75% { opacity: 1; scale: 1; } }
+@keyframes turn { to { rotate: 1turn; } }
+
+/* Answers to a hand */
+.cta, .cta-quiet, .theme-switch, .stepper li, input, select {
+  transition: color 140ms, background-color 140ms, border-color 140ms, box-shadow 80ms;
+}
+:is(.step-card, .picture-frame, .picture)::after { scale: 1.06; transition: opacity 140ms, scale 360ms var(--glide); }
+:is(.step-card, .picture-frame, .picture):hover::after { scale: 1; }
+.theme-switch svg { transition: rotate 460ms var(--glide); }
+
+/* The landing page opens: the tag drops in and swings, a marker finds its numbers on the paper, the result is stamped. */
+.hang-tag { transition: rotate 1700ms var(--pendulum); animation: hang 1700ms var(--pendulum); }
+.hero-visual:hover .hang-tag { rotate: 6deg; }
+.mark { animation: find 440ms var(--glide) backwards; }
+.mark-part { animation-delay: 600ms; }
+.mark-serial { animation-delay: 900ms; }
+.mark-footer { animation-delay: 1300ms; }
+.result-note { animation: stamp 240ms 1900ms cubic-bezier(0.6, 0, 0.9, 0.5) backwards; }
+
+/* While the page scrolls, papers are laid on the bench. They never fade, so nothing can stay hidden. */
+.bench > * { animation: lay var(--glide) both; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+.step-card:nth-child(even) .bench > * { --lean: 7deg; }
+/* The app's lines draw themselves around the part. */
+.part-story .picture-frame { view-timeline: --part-photo; }
+.found .shape > * { stroke-dasharray: 1; animation: trace linear both; animation-timeline: --part-photo; animation-range: cover 12% cover 28%; }
+.found :is(.limits, .size, .label) { animation: show linear both; animation-timeline: --part-photo; animation-range: cover 26% cover 32%; }
+/* A finger cannot point without pressing, so there the picture in the middle of the screen is the one in the viewfinder. */
+@media (hover: none) {
+  .picture-frame::after { animation: look linear both; animation-timeline: view(); animation-range: cover 36% cover 64%; }
+}
+
+/* The worksheet */
+.status:not(:empty) { animation: arrive 300ms var(--glide); }
+.candidate { --lean: -0.8deg; animation: arrive 460ms var(--glide); }
+#enlarged[open] { animation: arrive 300ms var(--glide); }
+[data-working]:is(.cta, .cta-quiet)::after { animation: turn 700ms linear infinite; }

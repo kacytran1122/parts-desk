@@ -3,14 +3,12 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated
 
 from fastapi import HTTPException, Path, Request
 
 from partsdesk.config import Settings
-from partsdesk.live.frames import FrameStore
-from partsdesk.live.manager import LiveCalls
 from partsdesk.service import InspectionService
 
 InspectionId = Annotated[str, Path(pattern=r"^[a-f0-9]{12}$")]
@@ -18,8 +16,8 @@ CaptureId = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
 
 WINDOW_SECONDS = 60.0
 WRITE_LIMIT = 60
-WEBHOOK_LIMIT = 120
 FAILED_LOGIN_LIMIT = 10
+ANALYSIS_LIMIT = 1  # photos analyzed at once; reading a certificate took 1.3 GB of a 2 GB server's memory
 
 
 class SlidingWindow:
@@ -58,24 +56,12 @@ def client_key(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def get_settings(request: Request) -> Settings:
-    return request.app.state.settings
-
-
 def get_service(request: Request) -> InspectionService:
     return request.app.state.service
 
 
-def get_frames(request: Request) -> FrameStore:
-    return request.app.state.frames
-
-
-def get_calls(request: Request) -> LiveCalls:
-    return request.app.state.calls
-
-
-def mode(settings: Settings) -> str:
-    return "live" if settings.live else "drill"
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
 
 
 def limit_writes(request: Request) -> None:
@@ -83,6 +69,7 @@ def limit_writes(request: Request) -> None:
         raise HTTPException(429, "Too many requests. Wait a moment and retry.")
 
 
-def limit_webhook(request: Request) -> None:
-    if not request.app.state.webhook_limiter.allow(client_key(request)):
-        raise HTTPException(429, "Too many webhook deliveries.")
+async def analysis_slot(request: Request) -> AsyncIterator[None]:
+    """Wait for a turn before loading a photo, so a burst of large photos cannot fill the memory."""
+    async with request.app.state.analysis_slots:
+        yield

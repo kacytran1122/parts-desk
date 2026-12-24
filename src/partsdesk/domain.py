@@ -5,7 +5,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from partsdesk.agents.finding import AgentFinding
 
 
 class Stage(StrEnum):
@@ -14,12 +17,14 @@ class Stage(StrEnum):
     AWAITING_CERTIFICATE = "awaiting_certificate"
     CONFIRMING_CERTIFICATE = "confirming_certificate"
     REVIEW_READY = "review_ready"
+    CONFIRMING_PART = "confirming_part"
     CLOSED = "closed"
 
 
 class CaptureKind(StrEnum):
     TAG = "tag"
     CERTIFICATE = "certificate"
+    PART = "part"  # the part itself; optional, after both papers
 
 
 class CaptureStatus(StrEnum):
@@ -32,8 +37,6 @@ class CaptureStatus(StrEnum):
 class CaptureSource(StrEnum):
     FIXTURE = "training_fixture"
     UPLOAD = "inspector_upload"
-    FACETIME = "facetime_frame"
-    IMESSAGE = "chert_imessage"
 
 
 class Visibility(StrEnum):
@@ -41,19 +44,6 @@ class Visibility(StrEnum):
     MISSING = "section_missing"
     UNRESOLVED = "unresolved"
     RETAKE = "retake"
-
-
-class CallStatus(StrEnum):
-    IDLE = "idle"
-    DIALING = "dialing"
-    RINGING = "ringing"
-    CONNECTED = "connected"
-    ENDING = "ending"
-    ENDED = "ended"
-    NO_ANSWER = "no_answer"
-    BUSY = "busy"
-    DECLINED = "declined"
-    FAILED = "failed"
 
 
 class Check(StrEnum):
@@ -120,10 +110,17 @@ class Capture:
     crop_sha256: str | None
     original_ref: str | None
     crop_ref: str | None
+    agent_findings: tuple[AgentFinding, ...] = ()
 
     @property
     def effective(self) -> Identifiers:
         return self.confirmed if self.confirmed is not None else self.raw
+
+    @property
+    def crop_refs(self) -> frozenset[str]:
+        """Every stored crop of this photo. The original is not a crop."""
+        crops = {self.crop_ref, *(finding.crop.ref for finding in self.agent_findings if finding.crop)}
+        return frozenset(crops - {None})
 
 
 @dataclass(frozen=True)
@@ -158,9 +155,6 @@ class Inspection:
     created_at: float
     updated_at: float
     active_capture_id: str | None
-    call_status: CallStatus
-    call_id: str | None
-    room_id: str | None
     last_seq: int
 
 

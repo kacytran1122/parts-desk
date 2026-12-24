@@ -1,4 +1,4 @@
-"""Geometry of the training certificate template, in straightened page pixels."""
+"""Geometry of the training certificate, in straightened page pixels, and of the training tag."""
 from __future__ import annotations
 
 Box = tuple[int, int, int, int]
@@ -21,3 +21,7 @@ FOOTER_FRAME: tuple[tuple[int, int], ...] = ((135, 554), (1064, 554), (1064, 735
 
 FOOTER_REFERENCE_TEXT = r"(FOOTER\s*CHECK\s*PD[0O]7)"
 QR_PAYLOAD = r"PD1\|([A-Z0-9]{5,18})\|([0-9]{5})"
+
+# The printed training tag, in pixels of its picture, and the black square of the QR code on it.
+TAG_PAGE: tuple[int, int] = (1050, 610)
+TAG_QR: Box = (564, 103, 967, 506)

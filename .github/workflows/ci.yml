@@ -1,0 +1,204 @@
+name: ci
+
+on:
+  push:
+    branches: [main, parts-desk-2]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.23"
+  NODE_VERSION: "22.23.2"
+  POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uvx ruff@0.15.2 check src tests scripts
+      - name: Compile the Azure deployment
+        shell: bash  # stops when the first part of a pipe fails
+        run: |
+          curl --fail --silent --show-error --location --output bicep \
+            https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
+          echo "34ed5bae619f0f3ed2a131ea8b297a4a7236ca848ff31118a36732b52885a01f  bicep" | sha256sum --check
+          chmod +x bicep
+          # Bicep only warns about a misspelled name, so anything it says counts as a failure.
+          ./bicep build deploy/azure/main.bicep --stdout 2>&1 >compiled.json | tee messages.txt
+          test ! -s messages.txt
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - name: Build the pages again and compare them with the ones in the repo
+        run: |
+          npm run build
+          git status --short
+          if test -n "$(git status --short)"; then
+            echo "These pages do not match their source. Run npm run build in frontend/ and commit the result."; exit 1
+          fi
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - run: uv sync --locked
+      - name: Start an empty Postgres for the storage tests
+        run: |
+          docker run --detach --name postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD=only-for-these-tests "$POSTGRES_IMAGE"
+          timeout 60 sh -c 'until docker exec postgres pg_isready --host 127.0.0.1; do sleep 1; done'
+      - run: uv run --no-sync pytest --cov
+        env:
+          PARTS_DESK_TEST_DATABASE_URL: postgresql://postgres:only-for-these-tests@127.0.0.1:5432/postgres
+
+  image:
+    needs: [lint, frontend, test]  # it publishes the image, so everything else has to pass first
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag parts-desk:ci .
+      - name: Refuse to start without an operator token
+        run: |
+          if docker run --rm parts-desk:ci; then echo "The container started without a token."; exit 1; fi
+      - name: Walk inspections through the container, with the CPU and memory it gets on Azure
+        run: |
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          export PARTS_DESK_OPS_TOKEN
+          docker run --detach --name desk --cpus 1 --memory 2g --memory-swap 2g \
+            --publish 127.0.0.1:8000:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
+          python3 scripts/check_deployment.py http://127.0.0.1:8000
+          echo "The server runs as its own user and cannot become another one."
+          docker exec desk cat /proc/1/status > server.txt
+          grep --extended-regexp '^Name:\s+uvicorn$' server.txt
+          grep --extended-regexp '^Uid:(\s+1000){4}$' server.txt
+          grep --extended-regexp '^Groups:\s+1000\s*$' server.txt
+          grep --extended-regexp '^NoNewPrivs:\s+1$' server.txt
+          echo "Now two inspectors at once."
+          while curl --silent --output /dev/null --write-out '%{time_total}\n' http://127.0.0.1:8000/healthz; do
+            sleep 0.2
+          done > health.txt & health=$!
+          python3 scripts/check_deployment.py http://127.0.0.1:8000 & first=$!
+          python3 scripts/check_deployment.py http://127.0.0.1:8000
+          wait "$first"
+          kill "$health"
+          # Azure restarts a container whose health check takes longer than 10 seconds.
+          echo "Slowest of $(wc --lines < health.txt) health checks: $(sort --general-numeric-sort health.txt | tail --lines 1) s"
+          awk '$1 > 5 { slow = 1 } END { exit slow }' health.txt
+          echo "Highest memory use of each process:"
+          docker exec desk sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
+          docker image inspect --format 'Image size: {{.Size}} bytes' parts-desk:ci
+      - name: Replace the container, as Azure does, and look for the inspection in Postgres
+        shell: bash  # stops when the first part of a pipe fails
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          PARTS_DESK_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@database/postgres?channel_binding=require"
+          export POSTGRES_PASSWORD PARTS_DESK_OPS_TOKEN PARTS_DESK_DATABASE_URL
+          docker network create desk
+          # The app asks for an encrypted connection. The image brings a certificate for tests like this one.
+          docker run --detach --name database --network desk --env POSTGRES_PASSWORD "$POSTGRES_IMAGE" -c ssl=on \
+            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
+            -c log_connections=on -c log_line_prefix='%h '
+          timeout 60 sh -c 'until docker exec database pg_isready --host 127.0.0.1; do sleep 1; done'
+          start() {
+            docker run --detach --name "$1" --network desk --cpus 1 --memory 2g --memory-swap 2g \
+              --publish 127.0.0.1:8001:8000 --env PARTS_DESK_OPS_TOKEN --env PARTS_DESK_DATABASE_URL parts-desk:ci
+          }
+          start before
+          python3 scripts/check_deployment.py http://127.0.0.1:8001 | tee walk.txt
+          number="$(sed -n 's/^Its number is \([0-9a-f]*\)\..*/\1/p' walk.txt)"
+          test -n "$number"
+          echo "Connections from the app:"
+          docker logs database 2>&1 | grep 'connection authorized' | grep --invert-match '^\[local\]' \
+            | sed 's/^[^ ]* //' | sort | uniq --count | tee connections.txt
+          grep --quiet 'SSL enabled (protocol=TLS' connections.txt
+          if grep --invert-match 'SSL enabled (protocol=TLS' connections.txt; then
+            echo "A connection was not encrypted."; exit 1
+          fi
+          test -z "$(docker exec before find /var/data -type f)"
+          docker exec before test -s /etc/ssl/certs/ca-certificates.crt  # .env.example names it
+          docker exec before sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
+          docker rm --force before
+          start after
+          python3 scripts/check_deployment.py http://127.0.0.1:8001 "$number"
+      - name: Stop the container while it reads a photo, as an update can do, and still get the answer
+        run: |
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          export PARTS_DESK_OPS_TOKEN
+          docker run --detach --name stopped --cpus 1 --memory 2g --memory-swap 2g \
+            --publish 127.0.0.1:8002:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
+          python3 -u scripts/check_deployment.py http://127.0.0.1:8002 > stopped.txt 2>&1 & walk=$!
+          timeout 90 sh -c 'until grep --quiet "tag photo analyzed" stopped.txt; do sleep 0.1; done'
+          sleep 1  # by now it reads the certificate, which takes several seconds
+          docker stop -t 45 stopped
+          wait "$walk" || true  # nobody answers the request after that one
+          cat stopped.txt
+          grep --quiet "mismatch photo analyzed" stopped.txt
+      - name: Publish the image that has just passed
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag parts-desk:ci "$image:$GITHUB_SHA"
+          docker push --quiet "$image:$GITHUB_SHA"
+          docker logout ghcr.io
+          published="$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$image:$GITHUB_SHA" | grep "^$image@")"
+          package="$GITHUB_SERVER_URL/users/$GITHUB_REPOSITORY_OWNER/packages/container/${image##*/}/settings"
+          {
+            printf '## The image that passed\n\n`%s`\n' "$published"
+            # GitHub may keep a new package private, but Azure downloads the image without signing in.
+            docker manifest inspect "$published" > /dev/null || printf '\n%s %s\n' \
+              "**It cannot be downloaded without signing in.** If it is private, make it public in the" \
+              "[settings of the package]($package), under Change visibility. This cannot be undone."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: for name in desk database before after stopped; do echo "== $name"; docker logs "$name" || true; done
