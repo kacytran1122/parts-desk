@@ -9,6 +9,7 @@ from enum import StrEnum
 class Agent(StrEnum):
     PAPER = "paper_agent"
     ISSUER = "issuer_agent"
+    RED_TEAM = "redteam_agent"  # test only
 
 
 class Subject(StrEnum):
