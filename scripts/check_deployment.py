@@ -1,12 +1,15 @@
 """Walk one training inspection through a running Parts Desk server and check every answer.
 
-    PARTS_DESK_OPS_TOKEN=... python scripts/check_deployment.py https://your-server.example
+    PARTS_DESK_OPS_TOKEN=... python3 scripts/check_deployment.py https://your-server.example
 
-It uses the built-in training photos and closes its inspection at the end. Only the standard
-library is needed. The token is read from the environment, so it stays out of the shell history.
+It uses the built-in training photos and closes its inspection at the end. Then it prints the number of that
+inspection. Add the number to the same command later, for example after an update, and it looks whether the
+inspection and its photos were kept. Python 3.9 or newer is enough, such as the python3 of a Mac. The token is read
+from the environment, so it stays out of the shell history.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -78,7 +81,7 @@ def is_the_training_part(size: str | None) -> bool:
     """Whether a size like "48 × 48 × 36 mm" is right, within a few millimetres."""
     edges = [int(number) for number in re.findall(r"\d+", size or "")]
     return len(edges) == len(TRAINING_PART) and all(
-        abs(edge - true) <= SIZE_TOLERANCE for edge, true in zip(edges, TRAINING_PART, strict=True))
+        abs(edge - true) <= SIZE_TOLERANCE for edge, true in zip(edges, TRAINING_PART))  # noqa: B905 - Python 3.9
 
 
 def capture(server: Server, inspection: str, variant: str) -> tuple[dict, str]:
@@ -89,9 +92,22 @@ def capture(server: Server, inspection: str, variant: str) -> tuple[dict, str]:
     return pending, f"{inspection}/captures/{pending['id']}"
 
 
-def walk(server: Server) -> None:
+def look_again(server: Server, inspection_id: str) -> None:
+    """Whether an earlier inspection and its photos were kept."""
+    inspection = f"/api/inspections/{inspection_id}"
+    body = json.loads(server.get(inspection))
+    expect("the inspection is still there", body.get("id"), inspection_id)
+    photos = [body[kind] for kind in ("tag", "certificate", "part") if body[kind]]
+    stored = [server.get(f"{inspection}/captures/{photo['id']}/original") for photo in photos]
+    expect(f"its photos are the same: {len(photos)}", [hashlib.sha256(photo).hexdigest() for photo in stored],
+           [photo["original_sha256"] for photo in photos])
+
+
+def walk(server: Server) -> str:
+    """Returns the number of the inspection."""
     expect("part photos are switched on", json.loads(server.get("/api/config")), {"mode": "drill", "part_photos": True})
-    inspection = f"/api/inspections/{server.post('/api/inspections', {'training_case': 'rehearsal'})['id']}"
+    inspection_id = server.post("/api/inspections", {"training_case": "rehearsal"})["id"]
+    inspection = f"/api/inspections/{inspection_id}"
     for variant in ("tag", "mismatch"):
         _, address = capture(server, inspection, variant)
         body = server.post(f"{address}/confirm")
@@ -113,18 +129,25 @@ def walk(server: Server) -> None:
     report = json.loads(server.get(f"{inspection}/report"))
     expect("a person decides", (report["judge"]["decision"], report["part"]["status"]), ("human_review", "confirmed"))
     expect("the inspection is closed", server.post(f"{inspection}/close")["stage"], "closed")
+    return inspection_id
 
 
 def main() -> None:
     token = os.environ.get("PARTS_DESK_OPS_TOKEN", "").strip()
-    if len(sys.argv) != 2 or not token:
+    if len(sys.argv) not in (2, 3) or not token:
         raise SystemExit("Set PARTS_DESK_OPS_TOKEN, and give the server's address.")
     if not re.fullmatch(r"[!-~]+", token):
         raise SystemExit("PARTS_DESK_OPS_TOKEN has characters that cannot be part of a token.")
+    earlier = sys.argv[2] if len(sys.argv) == 3 else ""
+    if earlier and not re.fullmatch(r"[0-9a-f]{12}", earlier):
+        raise SystemExit("The second value has to be the number of an inspection, such as 0123456789ab.")
     server = Server(sys.argv[1], token)
     wait_until_healthy(server)
     try:
-        walk(server)
+        if not earlier:
+            earlier = walk(server)
+            print(f"Its number is {earlier}. Add it to this command later to see whether it was kept.")
+        look_again(server, earlier)
     except urllib.error.HTTPError as error:
         path = urlsplit(error.url).path
         raise SystemExit(f"FAILED {path}: HTTP {error.code} {error.read(300).decode(errors='replace')}") from error
