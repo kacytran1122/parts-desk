@@ -38,7 +38,7 @@ def test_pose_accepts_a_rotated_camera_with_gravity() -> None:
     cos, sin = math.cos(0.4), math.sin(0.4)
     turned = [[cos, -sin, 0, 0.12], [sin, cos, 0, -0.3], [0, 0, 1, 0.5], [0, 0, 0, 1]]
     pose = parse_camera(pose_json(camera_to_world=turned, gravity=[0, 0, -9.81]))
-    assert pose.camera_to_world[0][3] == 0.12 and pose.gravity == (0.0, 0.0, -9.81)
+    assert pose.camera_to_world[0][3] == 0.12 and pose.gravity == (0.0, 0.0, -1.0)  # kept as a direction
 
 
 def test_pose_cannot_be_changed_after_validation() -> None:
@@ -56,6 +56,9 @@ def test_pose_cannot_be_changed_after_validation() -> None:
     ({"cy": 3025}, "cy"),
     ({"gravity": [0, 0, 0]}, "gravity"),
     ({"gravity": [0, 1]}, "gravity"),
+    ({"gravity": [1e200, 1e200, 0]}, "gravity"),
+    ({"gravity": [1e308, 1e308, 1e308]}, "gravity"),
+    ({"camera_to_world": [[1, 0, 0, 1e308], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}, "camera_to_world"),
     ({"camera_to_world": IDENTITY[:3]}, "camera_to_world"),
     ({"camera_to_world": [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]]}, "camera_to_world"),
     ({"camera_to_world": [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}, "camera_to_world"),

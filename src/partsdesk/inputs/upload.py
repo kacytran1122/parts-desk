@@ -1,6 +1,7 @@
 """Uploaded photos, each with an optional camera pose as JSON. Both are untrusted data."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,7 +14,9 @@ MAX_POSE_BYTES = 16 * 1024
 MAX_IMAGE_EDGE = 20_000
 MAX_FOCAL_PIXELS = 1_000_000.0
 ROTATION_TOLERANCE = 1e-2
-MIN_GRAVITY_LENGTH = 1e-6
+MAX_CAMERA_DISTANCE = 1_000.0  # metres from the world origin
+MIN_GRAVITY, MAX_GRAVITY = 1e-6, 1_000.0
+PHOTO_TOO_LARGE = "Use a JPEG or PNG under 12 MB."
 
 Row = tuple[float, float, float, float]
 
@@ -30,7 +33,7 @@ class CameraPose(BaseModel):
     """One photo's pinhole camera.
 
     Pixels for the image and focal length, metres for the pose. Camera axes are x right,
-    y down, z forward. `gravity` is the downward direction in world axes.
+    y down, z forward. `gravity` is the downward direction in world axes, kept as a unit vector.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
@@ -60,16 +63,20 @@ class CameraPose(BaseModel):
         with np.errstate(all="ignore"):
             orthonormal = np.allclose(rotation @ rotation.T, np.eye(3), atol=ROTATION_TOLERANCE)
             rigid = orthonormal and np.linalg.det(rotation) > 0 and np.allclose(matrix[3], (0, 0, 0, 1))
-        if not rigid:
-            raise ValueError("The pose must be a rotation and a translation.")
+        if not rigid or np.abs(matrix[:3, 3]).max() > MAX_CAMERA_DISTANCE:
+            raise ValueError("The pose must be a rotation and a nearby position.")
         return value
 
     @field_validator("gravity")
     @classmethod
     def _has_a_direction(cls, value: tuple[float, float, float] | None) -> tuple[float, float, float] | None:
-        if value is not None and np.linalg.norm(value) < MIN_GRAVITY_LENGTH:
+        if value is None:
+            return None
+        length = math.hypot(*value)
+        if not MIN_GRAVITY < length < MAX_GRAVITY:
             raise ValueError("Gravity needs a direction.")
-        return value
+        x, y, z = (component / length for component in value)
+        return x, y, z
 
 
 @dataclass(frozen=True)
@@ -94,5 +101,5 @@ def parse_camera(raw: str) -> CameraPose:
 async def read_upload(photo: UploadFile, camera: str | None = None) -> UploadedPhoto:
     data = await photo.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise UploadTooLarge("Use a JPEG or PNG under 12 MB.")
+        raise UploadTooLarge(PHOTO_TOO_LARGE)
     return UploadedPhoto(data, parse_camera(camera) if camera and camera.strip() else None)
