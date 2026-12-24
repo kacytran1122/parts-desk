@@ -13,6 +13,7 @@ from make_fixtures import NOTICE_PART, SERIAL
 from memory import megabytes_needed
 from size_views import PHONE, SCENE, TALL_PART, block, hull, view_of
 
+from partsdesk.config import Settings
 from partsdesk.geometry.base import PartView, PhotoFacts, Shape, SizeEstimate, SizeUnavailable, overlap
 from partsdesk.geometry.factory import FirstSize, size_estimator
 from partsdesk.geometry.qr_scale_estimator import QrScaleEstimator, _upright_round_part
@@ -207,4 +208,4 @@ def test_a_mistake_in_one_method_costs_neither_the_photo_nor_the_other_method(
     with pytest.raises(SizeUnavailable, match="^The size could not be worked out from this photo.$"):
         FirstSize((Broken(),)).estimate(view)
     assert caplog.text.count("singular matrix") >= 2
-    assert isinstance(size_estimator(), FirstSize)
+    assert isinstance(size_estimator(Settings.from_env({})), FirstSize)

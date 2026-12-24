@@ -78,7 +78,7 @@ def _install_error_handlers(app: FastAPI) -> None:
 
 
 def _service(settings: Settings) -> InspectionService:
-    reader = (PartPhotoReader(PartDetector.load(settings.part_model), size_estimator())
+    reader = (PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings))
               if settings.part_model else None)
     return InspectionService(settings.db_path, EvidenceStore(settings.evidence_dir), GE_FOOTER_RULE,
                              part_reader=reader)
