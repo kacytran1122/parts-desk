@@ -13,9 +13,9 @@ CANDIDATES, MASKS, MASK_EDGE, SHRINK = 8400, 32, 160, 4
 
 
 class FakeSession:
-    """Each object is (name, score, box, shape). Boxes are pixels of the 640 x 640 model input."""
+    """Each object is ({name: score}, box, shape). Boxes are pixels of the 640 x 640 model input."""
 
-    def __init__(self, *objects: tuple[str, float, tuple[int, int, int, int], str], names: object = None) -> None:
+    def __init__(self, *objects: tuple[dict[str, float], tuple[int, int, int, int], str], names: object = None) -> None:
         self._objects, self.seen = objects, None
         self._names = dict(enumerate(NAMES)) if names is None else names
 
@@ -26,9 +26,10 @@ class FakeSession:
         self.seen = feeds["images"]
         rows = np.zeros((4 + len(NAMES) + MASKS, CANDIDATES), np.float32)
         masks = np.full((MASKS, MASK_EDGE, MASK_EDGE), -8, np.float32)
-        for index, (name, score, (x1, y1, x2, y2), shape) in enumerate(self._objects):
+        for index, (scores, (x1, y1, x2, y2), shape) in enumerate(self._objects):
             rows[:4, index] = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
-            rows[4 + NAMES.index(name), index] = score
+            for name, score in scores.items():
+                rows[4 + NAMES.index(name), index] = score
             rows[4 + len(NAMES) + index, index] = 1
             box = tuple(value // SHRINK for value in (x1, y1, x2, y2))
             if shape == "round":
