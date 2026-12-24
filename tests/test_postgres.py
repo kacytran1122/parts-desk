@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import traceback
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -22,10 +24,12 @@ from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.storage import repository as repo
 from partsdesk.storage.database import NoAnswer, StorageUnavailable
 from partsdesk.storage.factory import Storage
-from partsdesk.storage.postgres import (LIMITS, MAX_CONNECTIONS, TABLES, DatabaseSetupError, PostgresDatabase,
-                                         connection_options)
+from partsdesk.storage.postgres import (LIMITS, MAX_CONNECTIONS, SCHEMA_NAME, TABLES, DatabaseSetupError,
+                                         PostgresDatabase, PostgresEvidence, connection_options)
 
 CASE = Inspection("abc123", "judging", Stage.AWAITING_TAG, "operator", 1.5, 1.5, None, 0)
+GUIDE = Path(__file__).resolve().parents[1] / "deploy/azure/README.md"
+DAY = 24 * 60 * 60
 
 
 @pytest.fixture
@@ -249,6 +253,26 @@ def test_deleting_an_inspection_deletes_all_of_it(storage: Storage) -> None:
 
 
 # The whole server -------------------------------------------------------------
+
+def test_the_guide_makes_room_by_deleting_old_inspections_with_their_photos() -> None:
+    [command] = re.findall(r"```sql\n(.+?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL)
+    now = time.time()
+    with own_schema() as schema:
+        database = PostgresDatabase(URL, schema)
+        with database.transaction() as db:
+            repo.add_rule(db, GE_FOOTER_RULE)
+            for name, days in (("old", 91), ("recent", 89)):
+                changed = replace(CASE, id=name, created_at=now - 200 * DAY, updated_at=now - days * DAY)
+                repo.insert_inspection(db, changed, GE_FOOTER_RULE)
+        for name in ("old", "recent"):
+            PostgresEvidence(database).save_all(name, "photo", {"original.png": b"photo"})
+        with psycopg.connect(URL) as owner:
+            assert command.count(f"{SCHEMA_NAME}.") == 1
+            owner.execute(command.replace(f"{SCHEMA_NAME}.", f"{schema}."))
+        with database.reading() as db:
+            assert [row["id"] for row in db.execute("SELECT id FROM inspections")] == ["recent"]
+            assert [row["inspection_id"] for row in db.execute("SELECT inspection_id FROM evidence")] == ["recent"]
+
 
 def test_cases_outlive_the_server_and_its_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                caplog: pytest.LogCaptureFixture) -> None:

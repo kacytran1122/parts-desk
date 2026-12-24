@@ -29,6 +29,16 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uvx ruff@0.15.2 check src tests scripts
+      - name: Compile the Azure deployment
+        shell: bash  # stops when the first part of a pipe fails
+        run: |
+          curl --fail --silent --show-error --location --output bicep \
+            https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
+          echo "34ed5bae619f0f3ed2a131ea8b297a4a7236ca848ff31118a36732b52885a01f  bicep" | sha256sum --check
+          chmod +x bicep
+          # Bicep only warns about a misspelled name, so anything it says counts as a failure.
+          ./bicep build deploy/azure/main.bicep --stdout 2>&1 >compiled.json | tee messages.txt
+          test ! -s messages.txt
 
   test:
     runs-on: ubuntu-24.04
