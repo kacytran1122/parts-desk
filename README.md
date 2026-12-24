@@ -31,7 +31,7 @@ uv sync --locked
 uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-Open <http://127.0.0.1:8000>. On your own computer, the worksheet works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
+Open <http://127.0.0.1:8000> and choose **Open the worksheet**. On your own computer, it works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
 
 ### Demo in two minutes
 
@@ -68,18 +68,20 @@ PARTS_DESK_PART_MODEL=data/part-model.onnx PARTS_DESK_QR_WIDTH_MM=35 \
   uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-After the certificate is confirmed, send a photo of the part. The worksheet shows the number of the inspection after the word *CASE*; write its letters small. The answer names the capture that now waits for your confirmation (`pending.id`):
-
-```sh
-curl --form photo=@part.jpg http://127.0.0.1:8000/api/inspections/INSPECTION/uploads/part
-curl --request POST http://127.0.0.1:8000/api/inspections/INSPECTION/captures/CAPTURE/confirm
-```
+Once both papers are confirmed, the card **Photo of the part** opens on the worksheet. Choose **Use training photo**, or **Upload part photo** for your own. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
 
 For a good photo:
 
 - Lay the tag flat beside the part, on the same table.
 - Hold the camera about 45 to 60 degrees above the table. From lower down, the code is hard to read. From higher up, the height of the part cannot be seen.
 - Show all of the part with some space around it, and do not crop the photo afterwards.
+
+Another program can send the photo too. The worksheet shows the number of the inspection after the word *CASE*; write its letters small. The answer names the capture that now waits for confirmation (`pending.id`):
+
+```sh
+curl --form photo=@part.jpg http://127.0.0.1:8000/api/inspections/INSPECTION/uploads/part
+curl --request POST http://127.0.0.1:8000/api/inspections/INSPECTION/captures/CAPTURE/confirm
+```
 
 ## Architecture
 
@@ -106,7 +108,7 @@ flowchart LR
 | [agents/](src/partsdesk/agents/) | Turn what was seen into findings, and compare them. |
 | [storage/](src/partsdesk/storage/) | Keeps inspections and photos, in SQLite and private files or in Postgres. |
 | [api/](src/partsdesk/api/) | The web API: sign-in, limits, routes. |
-| [static/](src/partsdesk/static/) | The worksheet in the browser. |
+| [static/](src/partsdesk/static/) | The finished pages and the training photos. The pages are built from [frontend/](frontend/). |
 
 [workflow.py](src/partsdesk/workflow.py) decides which step may follow which, [rules.py](src/partsdesk/rules.py) holds the three checks, [service.py](src/partsdesk/service.py) stores each step in one piece, and [report.py](src/partsdesk/report.py) writes the report.
 
@@ -137,7 +139,7 @@ These are drawings, without bent paper and without the distortion of a real lens
 
 ### Camera data
 
-An upload can also carry a field named `camera`, for example with `--form "camera=<camera.json"`. It helps to measure a part and has no other use:
+An upload from another program can also carry a field named `camera`, for example with `--form "camera=<camera.json"`. It helps to measure a part and has no other use:
 
 ```json
 {
@@ -200,7 +202,25 @@ The server stops when nobody uses it. The free monthly allowance covers about 50
 
 The [web/](web/) folder is a separate, smaller version for the public. A Python function reads the photos of the tag and the certificate, at most 4 MB each, and keeps nothing. The inspections stay in the visitor's browser. It does not check part photos. Use only made-up documents there.
 
+- **Pages.** They are the same as in the app and are built together with them, see [Front end](#front-end).
+- **Rules.** Because the inspections stay in the browser, [cases.ts](frontend/src/backends/cases.ts) repeats the rules in TypeScript. A test replays the same inspections through both versions and fails when they disagree.
+
 Deploy it from `web/` with the Vercel CLI. RapidOCR 1.4.4 is copied into that folder, with its license in [web/ocr-licenses/](web/ocr-licenses/), because installing it would bring a second copy of OpenCV that does not fit into the function.
+
+## Front end
+
+The landing page and the worksheet are written in React and TypeScript, in [frontend/](frontend/). The finished pages are part of the repo, so the app, its container and Vercel do not need Node.js. You need it (version 22.22.2 or newer) only to change the pages:
+
+```sh
+cd frontend
+npm ci --ignore-scripts
+npm run dev    # shows every change at once, with the app from above running on port 8000
+npm run check  # types and style
+npm test
+npm run build  # writes the finished pages for the app and for the public demo
+```
+
+Commit what the last command writes together with your change. GitHub builds the pages again and fails when they differ.
 
 ## Tests
 
@@ -209,7 +229,7 @@ uv run pytest --cov
 uvx ruff@0.15.2 check src tests scripts
 ```
 
-The tests read the real training photos and need no network. At least 80% of the code has to be covered. To test Postgres as well, give them a database that holds nothing else:
+The tests read the real training photos and need no network. At least 80% of the code has to be covered. Without Node.js 22.18 or newer, the test that compares the rules of the public demo with the server's is skipped on your computer. To test Postgres as well, give them a database that holds nothing else:
 
 ```sh
 docker run --detach --env POSTGRES_PASSWORD=test --publish 127.0.0.1:5432:5432 postgres:17
@@ -232,7 +252,7 @@ With 1 CPU, reading a certificate took 4 to 15 seconds, and the server needed up
 
 ## Licenses
 
-Parts Desk is licensed under the [GNU AGPL 3.0](LICENSE). If you change it and let others use it over a network, you have to offer them the source code of your version. The link at the bottom of the worksheet is there for that.
+Parts Desk is licensed under the [GNU AGPL 3.0](LICENSE). If you change it and let others use it over a network, you have to offer them the source code of your version. The link at the bottom of the landing page is there for that.
 
 | Used for | What | License |
 |---|---|---|
@@ -241,6 +261,8 @@ Parts Desk is licensed under the [GNU AGPL 3.0](LICENSE). If you change it and l
 | Rough size (optional) | Boxer by Meta, not included | Its own BOXER License since November 17, 2026, which allows commercial use. Older copies are for non-commercial use only (CC BY-NC 4.0) |
 | Rough size (optional) | The DINOv3 model file that Boxer needs, not included | DINOv3 License |
 | Reading text | RapidOCR, also copied into `web/` | Apache-2.0 |
+| The pages | React by Meta, built into the pages | [MIT](src/partsdesk/static/assets/licenses.md) |
+| The pages | The typeface Nunito, in [fonts/](frontend/public/fonts/) | [SIL Open Font License](frontend/public/fonts/OFL.txt) |
 
 The BOXER License and the DINOv3 License both forbid any use for activities under the US arms export rules (ITAR) and for military purposes. Some aircraft parts fall under these rules, so read both licenses before you use Boxer for anything but training.
 
