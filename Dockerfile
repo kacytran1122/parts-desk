@@ -15,9 +15,11 @@ COPY src/partsdesk/vision/prompts.py src/partsdesk/vision/
 RUN uv run --locked --script scripts/export_part_model.py /build/part-model.onnx
 
 FROM base
+LABEL org.opencontainers.image.source=https://github.com/kacytran1122/parts-desk \
+      org.opencontainers.image.licenses=AGPL-3.0-only
 RUN useradd --uid 1000 --create-home partsdesk
 WORKDIR /app
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock LICENSE ./
 COPY src ./src
 # Compiled now, because the app's own user cannot write here. It makes a cold start faster.
 RUN UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev

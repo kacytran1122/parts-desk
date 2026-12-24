@@ -167,6 +167,14 @@ def test_index_has_security_headers(tmp_path: Path) -> None:
         assert page.headers["x-frame-options"] == "DENY"
 
 
+def test_the_page_offers_its_source_code(tmp_path: Path) -> None:
+    """The license asks for this wherever people use the app over a network."""
+    client, _ = make_client(tmp_path)
+    with client:
+        page = client.get("/").text
+    assert 'href="https://github.com/kacytran1122/parts-desk"' in page and "AGPL-3.0" in page
+
+
 def test_agent_findings_and_the_judge_are_in_the_worksheet_and_the_report(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     with client:
