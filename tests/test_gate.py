@@ -11,7 +11,6 @@ from test_api import AUTH, FIXTURES, TOKEN, make_client, post
 
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService
-from partsdesk.storage.evidence import EvidenceStore
 from partsdesk.vision.images import MAX_BYTES
 from partsdesk.vision.qr import TagReading
 
@@ -97,8 +96,7 @@ def test_photos_are_analyzed_one_at_a_time(tmp_path: Path) -> None:
             running[0] -= 1
         return TagReading("1856M94P01", "00482")
 
-    app.state.service = InspectionService(tmp_path / "slow.sqlite3", EvidenceStore(tmp_path / "slow"),
-                                          GE_FOOTER_RULE, tag_reader=slow_reader)
+    app.state.service = InspectionService(*app.state.storage, GE_FOOTER_RULE, tag_reader=slow_reader)
     with client:
         cases = [post(client, "/api/inspections").json()["id"] for _ in range(6)]
 

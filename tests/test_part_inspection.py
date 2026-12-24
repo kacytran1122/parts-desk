@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -11,12 +10,13 @@ import pytest
 from bench_scene import training_scene
 from make_fixtures import tag as printed_tag
 from part_model import FakeSession, SeenByModel, seen
+from storages import kept_photos
 
 from partsdesk.agents.finding import Subject
 from partsdesk.domain import CaptureKind, CaptureSource, CaptureStatus, Identifiers, Stage
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import CorrectionError, InspectionService, NotFound, PartPhotosUnavailable, WorkflowError
-from partsdesk.storage.evidence import EvidenceStore
+from partsdesk.storage.factory import Storage
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import CaptureError, encode_png
 from partsdesk.vision.part_photo import PartPhotoReader
@@ -35,11 +35,11 @@ BUSHING = seen("metal cylinder", scene().camera.project(scene().bushing.rims()),
 
 
 @pytest.fixture
-def desk(tmp_path: Path, clock, fixture_bytes) -> Callable[..., tuple[InspectionService, str]]:
+def desk(storage: Storage, clock, fixture_bytes) -> Callable[..., tuple[InspectionService, str]]:
     """A service whose part model sees the given objects, and an inspection with both papers confirmed."""
     def ready(*objects: SeenByModel) -> tuple[InspectionService, str]:
-        service = InspectionService(tmp_path / "desk.sqlite3", EvidenceStore(tmp_path / "evidence"), GE_FOOTER_RULE,
-                                    clock, part_reader=PartPhotoReader(PartDetector(FakeSession(*objects))))
+        service = InspectionService(*storage, GE_FOOTER_RULE, clock,
+                                    part_reader=PartPhotoReader(PartDetector(FakeSession(*objects))))
         key = service.open_inspection("inspector").inspection.id
         for kind, name in ((TAG, "tag"), (CERT, "missing")):
             photo = service.capture(key, kind, fixture_bytes(name), FIX)
@@ -94,13 +94,13 @@ def test_there_is_nothing_to_correct_in_a_part_photo(desk) -> None:
     assert service.snapshot(key).inspection.stage is Stage.CONFIRMING_PART
 
 
-def test_a_retake_returns_to_the_review_and_deletes_the_crops(desk, tmp_path) -> None:
+def test_a_retake_returns_to_the_review_and_deletes_the_crops(desk, storage, tmp_path) -> None:
     service, key = desk(BUSHING)
     waiting = service.capture(key, PART, encode_png(PHOTO), UPLOAD).inspection.active_capture_id
     snapshot = service.retake(key, waiting)
     assert snapshot.inspection.stage is Stage.REVIEW_READY and snapshot.confirmed(PART) is None
     assert snapshot.events[-1].detail == "Part photo rejected. Retake requested."
-    assert [path.name for path in (tmp_path / "evidence").rglob(f"{waiting}-*")] == [f"{waiting}-original.png"]
+    assert [ref for ref in kept_photos(storage, tmp_path) if waiting in ref] == [f"{key}/{waiting}-original.png"]
     with pytest.raises(NotFound):
         service.finding_crop(key, waiting, Subject.PART)
 

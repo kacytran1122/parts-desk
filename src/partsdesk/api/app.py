@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -25,7 +27,8 @@ from partsdesk.inputs.upload import CameraPoseError, UploadTooLarge
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, PartPhotosUnavailable, StaleCapture,
                                WorkflowError)
-from partsdesk.storage.evidence import EvidenceStore
+from partsdesk.storage.database import StorageUnavailable
+from partsdesk.storage.factory import Storage, open_storage
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import CaptureError
 from partsdesk.vision.part_photo import PartPhotoReader
@@ -47,7 +50,7 @@ SECURITY_HEADERS = {
 ERRORS: dict[type[Exception], int] = {
     NotFound: 404, WorkflowError: 409, StaleCapture: 409,
     CaptureError: 422, CorrectionError: 422, CameraPoseError: 422, UploadTooLarge: 413,
-    PartPhotosUnavailable: 503,
+    PartPhotosUnavailable: 503, StorageUnavailable: 503,
 }
 NO_STORE = {"Cache-Control": "no-store"}
 
@@ -77,11 +80,10 @@ def _install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(Exception, unexpected)
 
 
-def _service(settings: Settings) -> InspectionService:
+def _service(settings: Settings, storage: Storage) -> InspectionService:
     reader = (PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings))
               if settings.part_model else None)
-    return InspectionService(settings.db_path, EvidenceStore(settings.evidence_dir), GE_FOOTER_RULE,
-                             part_reader=reader)
+    return InspectionService(*storage, GE_FOOTER_RULE, part_reader=reader)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -90,9 +92,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if problems:
         raise RuntimeError("Parts Desk configuration: " + " ".join(problems))
 
-    app = FastAPI(title="Parts Desk", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.settings = settings
-    app.state.service = _service(settings)
+    storage = open_storage(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        storage.database.close()
+
+    app = FastAPI(title="Parts Desk", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.settings, app.state.storage = settings, storage
+    app.state.service = _service(settings, storage)
     app.state.write_limiter = SlidingWindow(WRITE_LIMIT)
     app.state.failed_logins = SlidingWindow(FAILED_LOGIN_LIMIT)
     app.state.analysis_slots = asyncio.Semaphore(ANALYSIS_LIMIT)
