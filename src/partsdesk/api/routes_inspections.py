@@ -10,15 +10,14 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import (CaptureId, InspectionId, get_calls, get_service, get_settings, limit_writes,
-                                mode)
+from partsdesk.api.deps import (CaptureId, InspectionId, get_live_input, get_service, get_settings,
+                                limit_writes, mode)
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
-from partsdesk.inputs.live_call.live.manager import LiveCalls
+from partsdesk.inputs.base import LiveInput
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
-from partsdesk.inputs.live_call.speech.prompts import CERTIFICATE_REQUEST, CERTIFICATE_RETAKE, FRAMING_CUE
 from partsdesk.vision.images import MAX_BYTES, image_type
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "static/fixtures"
@@ -80,30 +79,28 @@ async def upload(inspection_id: InspectionId, kind: CaptureKind, photo: UploadFi
 @router.post("/{inspection_id}/captures/{capture_id}/confirm", dependencies=[Depends(limit_writes)])
 async def confirm(inspection_id: InspectionId, capture_id: CaptureId,
                   body: Confirmation = Body(default_factory=Confirmation), service: InspectionService = Service,
-                  settings: Settings = Depends(get_settings), calls: LiveCalls = Depends(get_calls)) -> dict:
+                  settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
     corrections = Identifiers(body.part, body.serial) if (body.part or body.serial) else None
     snapshot = await run_in_threadpool(service.confirm, inspection_id, capture_id, corrections)
     if snapshot.confirmed(CaptureKind.TAG) and snapshot.confirmed(CaptureKind.TAG).id == capture_id:
-        calls.say(inspection_id, CERTIFICATE_REQUEST)
+        live.tag_confirmed(inspection_id)
     return respond(settings, snapshot)
 
 
 @router.post("/{inspection_id}/captures/{capture_id}/retake", dependencies=[Depends(limit_writes)])
 async def retake(inspection_id: InspectionId, capture_id: CaptureId, service: InspectionService = Service,
-                 settings: Settings = Depends(get_settings), calls: LiveCalls = Depends(get_calls)) -> dict:
+                 settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
     snapshot = await run_in_threadpool(service.retake, inspection_id, capture_id)
-    calls.clear_prompts(inspection_id)
     rejected = next(c for c in snapshot.captures if c.id == capture_id)
-    calls.say(inspection_id, FRAMING_CUE if rejected.kind is CaptureKind.TAG else CERTIFICATE_RETAKE)
+    live.retake_requested(inspection_id, rejected.kind)
     return respond(settings, snapshot)
 
 
 @router.post("/{inspection_id}/close", dependencies=[Depends(limit_writes)])
 async def close(inspection_id: InspectionId, service: InspectionService = Service,
-                settings: Settings = Depends(get_settings), calls: LiveCalls = Depends(get_calls)) -> dict:
+                settings: Settings = Depends(get_settings), live: LiveInput = Depends(get_live_input)) -> dict:
     snapshot = await run_in_threadpool(service.close, inspection_id)
-    calls.clear_prompts(inspection_id)
-    calls.request_end(inspection_id)
+    live.inspection_closed(inspection_id)
     return respond(settings, snapshot)
 
 

@@ -1,13 +1,13 @@
 """App construction: settings check, service wiring, error mapping, security headers, static UI.
 
 Run with: uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
-Use a single worker; the call guard and caller preview live in process memory.
+Use a single worker; rate limits and any live call are held in process memory.
 """
 from __future__ import annotations
 
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,11 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from partsdesk.api import routes_inspections
 from partsdesk.api.auth import require_operator
 from partsdesk.api.deps import FAILED_LOGIN_LIMIT, WEBHOOK_LIMIT, WRITE_LIMIT, SlidingWindow
-from partsdesk.inputs.live_call import routes_chert, routes_live
-from partsdesk.inputs.live_call.chert.client import ChertError
 from partsdesk.config import Settings
-from partsdesk.inputs.live_call.live.frames import FrameStore
-from partsdesk.inputs.live_call.live.manager import CallBusy, LiveCalls
+from partsdesk.inputs.registry import live_input
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, StaleCapture, SupersededRequest,
                                WorkflowError)
@@ -31,7 +28,6 @@ from partsdesk.storage.evidence import EvidenceStore
 from partsdesk.vision.images import CaptureError
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
-HTTP_TIMEOUT_SECONDS = 12.0
 log = logging.getLogger("partsdesk")
 
 SECURITY_HEADERS = {
@@ -45,14 +41,14 @@ SECURITY_HEADERS = {
 }
 
 ERRORS: dict[type[Exception], int] = {
-    NotFound: 404, WorkflowError: 409, StaleCapture: 409, SupersededRequest: 409, CallBusy: 409,
-    CaptureError: 422, CorrectionError: 422, ChertError: 502,
+    NotFound: 404, WorkflowError: 409, StaleCapture: 409, SupersededRequest: 409,
+    CaptureError: 422, CorrectionError: 422,
 }
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-def _install_error_handlers(app: FastAPI) -> None:
-    for error_type, status in ERRORS.items():
+def _install_error_handlers(app: FastAPI, errors: Mapping[type[Exception], int]) -> None:
+    for error_type, status in errors.items():
         async def handler(request: Request, error: Exception, status: int = status) -> JSONResponse:
             log.info("%s %s -> %s (%s)", request.method, request.url.path, status, type(error).__name__)
             return JSONResponse({"detail": str(error) or "Request failed."}, status_code=status, headers=NO_STORE)
@@ -76,21 +72,17 @@ def create_app(settings: Settings | None = None, *,
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.http = httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
-        app.state.calls = LiveCalls()
-        try:
+        async with app.state.live_input.running():
             yield
-        finally:
-            await app.state.calls.shutdown()
-            await app.state.http.aclose()
 
     app = FastAPI(title="Parts Desk", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.service = InspectionService(settings.db_path, EvidenceStore(settings.evidence_dir), GE_FOOTER_RULE)
-    app.state.frames = FrameStore()
     app.state.write_limiter = SlidingWindow(WRITE_LIMIT)
     app.state.webhook_limiter = SlidingWindow(WEBHOOK_LIMIT)
     app.state.failed_logins = SlidingWindow(FAILED_LOGIN_LIMIT)
+    live = live_input(settings, app.state, http_transport)
+    app.state.live_input = live
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN202 - Starlette signature
@@ -100,10 +92,9 @@ def create_app(settings: Settings | None = None, *,
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    _install_error_handlers(app)
-    app.include_router(routes_inspections.router)
-    app.include_router(routes_live.router)
-    app.include_router(routes_chert.router)
+    _install_error_handlers(app, {**ERRORS, **live.errors})
+    for router in (routes_inspections.router, *live.routers):
+        app.include_router(router)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/healthz", include_in_schema=False)

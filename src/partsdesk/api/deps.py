@@ -9,8 +9,7 @@ from typing import Annotated
 from fastapi import HTTPException, Path, Request
 
 from partsdesk.config import Settings
-from partsdesk.inputs.live_call.live.frames import FrameStore
-from partsdesk.inputs.live_call.live.manager import LiveCalls
+from partsdesk.inputs.base import LiveInput
 from partsdesk.service import InspectionService
 
 InspectionId = Annotated[str, Path(pattern=r"^[a-f0-9]{12}$")]
@@ -66,12 +65,8 @@ def get_service(request: Request) -> InspectionService:
     return request.app.state.service
 
 
-def get_frames(request: Request) -> FrameStore:
-    return request.app.state.frames
-
-
-def get_calls(request: Request) -> LiveCalls:
-    return request.app.state.calls
+def get_live_input(request: Request) -> LiveInput:
+    return request.app.state.live_input
 
 
 def mode(settings: Settings) -> str:

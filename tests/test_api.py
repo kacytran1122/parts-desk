@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from partsdesk.api.app import create_app
-from partsdesk.inputs.live_call.chert.webhook import sign
 from partsdesk.config import Settings
+from partsdesk.inputs.live_call.chert.webhook import sign
 
 TOKEN = "test-operator-token-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
