@@ -111,5 +111,13 @@ jobs:
           docker rm --force before
           start after
           python3 scripts/check_deployment.py http://127.0.0.1:8001 "$number"
+          # An update can stop it while it reads a photo. The inspector has to get the answer all the same.
+          python3 -u scripts/check_deployment.py http://127.0.0.1:8001 > interrupted.txt 2>&1 & walk=$!
+          timeout 60 sh -c 'until grep --quiet "tag photo analyzed" interrupted.txt; do sleep 0.1; done'
+          sleep 1  # by now it reads the certificate, which takes several seconds
+          docker stop -t 45 after
+          wait "$walk" || true  # nobody answers the request after that one
+          cat interrupted.txt
+          grep --quiet "mismatch photo analyzed" interrupted.txt
       - if: failure()
         run: for name in desk database before after; do echo "== $name"; docker logs "$name" || true; done
