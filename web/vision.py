@@ -35,7 +35,9 @@ def decode_image(data):
             if source.format not in {"JPEG", "PNG"} or source.width * source.height > MAX_PIXELS:
                 raise CaptureError("Use a JPEG or PNG under 24 megapixels.")
             rgb = np.asarray(ImageOps.exif_transpose(source).convert("RGB"))
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+    except CaptureError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise CaptureError("The image could not be read. Retake it as a JPEG or PNG.") from error
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
