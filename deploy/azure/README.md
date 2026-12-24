@@ -4,6 +4,9 @@
 the last request and starts again on the next visit, which then takes longer than usual. Azure throws the disk of a
 container away every time it stops, so inspections and photos are kept in a Postgres database.
 
+GitHub compiles this file on every push, and tests the same container with the same CPU and memory. Nobody has tried it on
+Azure itself yet.
+
 You need an Azure account and a database. You do not have to install anything: every command below also works in the
 browser, in [Azure Cloud Shell](https://shell.azure.com) (choose Bash).
 

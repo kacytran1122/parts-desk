@@ -1,84 +1,169 @@
-# Parts Desk technical plan
+# Parts Desk 2: technical plan
 
-**Emory Hacks · Cybersecurity · Chert Best Use of FaceTime · Coder for Good**
+This plan explains how Parts Desk works inside, and why. It is for people who want to change it. [The README](../README.md) explains how to run it and [the Azure guide](../deploy/azure/README.md) how to host it.
 
-Capture an aircraft part’s training tag during a guided FaceTime call. The technician texts a sharp photo of the release certificate to Chert. The worksheet checks the identifier match and the issuer-specific evidence independently. The judging case has matching serials and a visible but missing boilerplate section. An inspector can open the crop, see why the report asks for issuer verification, and review a draft verification request.
+Version 1 guided a technician through a live FaceTime call. Version 2 works with uploaded photos only. The code for calls, messages and speech is gone, and it is still in the history of the repository.
 
-The runnable starter implements the training workflow below with QR decoding, bounded OCR, visible-footer checks, a private evidence view, and optional live Chert adapters. It uses RapidOCR on the supplied exercise template. [Run Parts Desk](../README.md)
+## 1. What must stay true
 
-## 1. Stack and service boundaries
+- **A person decides.** Nothing is approved automatically. The type for the judge's decision has one value, `human_review`.
+- **Only confirmed values count.** A reading is a candidate until the inspector confirms it. The report keeps what was read beside what was confirmed.
+- **Text in photos is data.** It is stored and shown. It never becomes a sentence of ours, a file name, a query or a step.
+- **Nothing is made up.** If something cannot be read or measured, the app says so and gives the reason.
+- **The three checks and the rule `PD-GE-FOOTER@1` give the same answers as in version 1.** A changed rule needs a new version number.
+- **It runs on a CPU**, without PyTorch, without Boxer and without any outside service.
 
-| Layer | Choice for the hackathon | Job |
-|---|---|---|
-| Native video call | Chert FaceTime Calls API in Bring Your Own Room mode, with LiveKit Cloud | Place an outbound FaceTime call, bridge the caller's media into a room, and return agent audio and a generated video track to the iPhone. |
-| Agent worker | Python 3.12 and LiveKit RTC SDK, asyncio | Subscribe to the bridge tracks, manage the inspection sequence, and publish spoken instructions and the comparison view. Run CPU work outside the media event loop. |
-| Capture and parsing | OpenCV QR decode on the training tag, signed Chert attachment webhook, Pillow/OpenCV and CPU OCR for form crops | Obtain the tag identifier and preserve the original certificate photo. Evaluate field and footer visibility before scoring a finding. |
-| Voice | Local eSpeak NG on Coder Linux, macOS `say` for local development, with worksheet controls | Use local speech for framing guidance and serial digits on the iPhone. |
-| API and policy | FastAPI, Pydantic, httpx, Python rules | Start and end calls, validate capture and confirmation events, evaluate checks, and return one report from the confirmed evidence. |
-| Storage | SQLite with WAL mode, plus a private directory for confirmed crops | Store one demo operator's inspections, events, and versioned FAA rule. Run the API and media worker on the same persistent host. |
-| Browser worksheet | Existing semantic HTML/CSS and JavaScript, served by FastAPI, with polling in live mode | Keep the current UI and update it as the inspection progresses. Serve the final review record and source links. |
-| Development and QA | Coder Linux workspaces, uv lockfile, Git and fixture-driven checks | Give teammates the same runtime, capture fixtures, and test commands. Rehearse the live integration on the designated demo workspace and iPhone. |
+## 2. Steps of an inspection
 
-Use a deterministic state machine and one operator for the demo. Keep credentials server-side. Configure a private Coder workspace, prewarm the OCR model, and test the same worker in a browser-connected LiveKit room before spending another FaceTime minute. The current Free grant is advertised as 10 FaceTime minutes and 10 messages total within 24 hours. Confirm the event line’s exact configuration and limits first. [Chert pricing](https://www.trychert.com/#pricing) · [Coder workspaces](https://coder.com/explore/how-coder-works/workspaces)
-
-## 2. Chert integration comes first
-
-1. Create a new inspection with an allowlisted demo recipient. Allocate a unique LiveKit room and start the named worker. Publish one eligible, unmuted audio track that stays silent until the call is ready, and publish a holding card as the outgoing video track.
-2. Mint a short-lived bridge token scoped to that room with a distinct participant identity. The backend creates the Chert outbound video call with the room URL, bridge token, agent identity, and selected line. Persist the returned call ID and reuse the same idempotency key and request on retry.
-3. Start the greeting on `bridge_ready` or the corresponding configured `call.started` webhook. Use polling for the demo if it keeps setup simpler. Subscribe to the bridge's caller audio and video tracks. Track the inspection stage independently of call lifecycle events so a disconnect preserves confirmed evidence.
-4. Let the technician show the training tag. Publish framing prompts and the readback. Ask for a sharp photo of the certificate in the iMessage thread. Arm one active inspection and match the verified handle and capture window. Keep essential content inside the center of the frame and check the readable size on the actual iPhone.
-5. Handle no answer, a busy line, camera mute, stalled frames, hangup, and cancellation. Clear the current frame when the track is unavailable. Treat end-call acknowledgment as a request and observe terminal status before closing out the room. Keep confirmed captures available for review after hangup.
-
-**First acceptance check.** The iPhone rings. A technician answers and hears the worker read “zero zero seven two” through FaceTime with the worker host's speakers muted. They move a printed QR tag and the worker sees changing frames. The inspector captures the QR and the iPhone hears the exact serial and photo request. Hang up and repeat the full call. The incoming stream can include FaceTime controls, a name, or self-preview, so use samples captured through the actual bridge to tune the crop. [Chert outbound API](https://docs.trychert.com/facetime/outbound) · [Chert audio and video](https://docs.trychert.com/facetime/audio-video)
-
-## 3. Capture, speech, and evidence
-
-Use a high-contrast physical tag with a QR at least a third of the tag width. The attached review measured 155 correct decodes across 156 synthetic compressed frames. Tune against actual Chert frames. If camera capture is unavailable, request a tag photo as well. Compare part and serial values as strings with leading zeros preserved.
-
-- **Photo ingest.** Verify the Chert webhook over the raw bytes, deduplicate by event ID, match the enrolled sender and case, and retrieve authenticated attachment bytes with type and size limits. Save the submitted photo and its hash in private evidence storage. [Chert receiving replies](https://docs.trychert.com/api/receiving-replies)
-- **Visibility.** Straighten the submitted certificate against the training template. Verify the footer and surrounding template anchors are in frame before evaluating the boilerplate. Crop blocks 7, 8 and 10 by field position. If text OCR is needed on call frames, begin with the review’s 25-pixel gate and spaced samples. Correlated reads can repeat an error. The review reports disabling MKL-DNN fixed a CPU crash for its PaddleOCR versions. Rehearse on the actual Coder host.
-- **Evidence.** Report match, different values or insufficient evidence independently from the issuer-template rule. An unreadable or clipped footer requests a retake. A visible footer with missing expected text on the selected issuer template requests human review. Supplier and buyer remain unverified in the starter. The pilot should add independent purchase-order evidence.
-- **Accessible readback.** Speak framing cues and use phonetic letters. Ask the user to confirm the item and capture, and draw accuracy from independent observations. Provide the same result in the worksheet and preserve readable evidence crops and source links. Use worksheet controls for the weekend.
-
-### Local speech through FaceTime
-
-1. Install eSpeak NG in the Coder workspace image. Use `espeak-ng -v en-us -s 145 --stdin -w /path/to/prompt.wav` from an asynchronous subprocess with a private temporary path, a short timeout, and the prompt passed as UTF-8 on stdin. Generate prompts from confirmed workflow state and the current capture candidate. Format identifiers before synthesis so `0072` reads “zero, zero, seven, two.” Generate static instructions ahead of time and render new serials on demand. [eSpeak NG command-line reference](https://github.com/espeak-ng/espeak-ng/blob/master/src/espeak-ng.c)
-2. Decode the WAV into mono signed 16-bit PCM. If its sample rate differs from 48 kHz, resample with LiveKit's `rtc.AudioResampler` and flush it at the end of the utterance. Split the stream into 10 ms frames of 480 samples, padding the last frame with silence if needed. [LiveKit audio resampler](https://docs.livekit.io/reference/python/livekit/rtc/audio_resampler.html)
-3. Feed each frame to `await source.capture_frame(frame)` on the one published LiveKit `rtc.AudioSource(48000, 1)` after the Chert bridge is ready. Serialize playback so prompts never overlap. On retake or hangup, cancel stale prompts and clear queued audio. If synthesis fails, show the prompt on the iPhone's outgoing video card and the worksheet so the operator can continue. [LiveKit audio publishing](https://docs.livekit.io/transport/media/publish/) · [LiveKit audio source](https://docs.livekit.io/reference/python/livekit/rtc/audio_source.html)
-
-To try the same WAV-to-LiveKit path on a Mac, generate a sample with the built-in voice. This command was verified locally to produce a non-silent mono, 48 kHz, 16-bit PCM WAV.
-
-```sh
-say -v Samantha --file-format=WAVE --data-format=LEI16@48000 \
-  -o readback.wav "Serial. Zero zero seven two. Say confirm or retake."
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_tag
+    awaiting_tag --> confirming_tag: capture
+    confirming_tag --> awaiting_tag: retake
+    confirming_tag --> awaiting_certificate: confirm
+    awaiting_certificate --> confirming_certificate: capture
+    confirming_certificate --> awaiting_certificate: retake
+    confirming_certificate --> review_ready: confirm
+    review_ready --> confirming_certificate: new certificate
+    review_ready --> confirming_part: part photo
+    confirming_part --> review_ready: confirm or retake
+    review_ready --> closed: close
 ```
 
-The complete key-free speech setup uses local synthesis and worksheet controls. Chert and LiveKit still need their own credentials for the live FaceTime demo.
+An inspection can be closed from every stage. [workflow.py](../src/partsdesk/workflow.py) holds all allowed steps in one table, and anything else is refused with a hint about what comes next.
 
-## 4. Rules, data, and security
+- A newer photo replaces a candidate that is not confirmed yet.
+- A confirmation names its photo. If another photo has become the candidate in the meantime, the confirmation is refused.
+- A new certificate can replace the confirmed one. Until it is confirmed, the old findings stay. If it is rejected, the old certificate stands.
+- The part photo is optional and has a confirmation of its own. Its values cannot be corrected, only confirmed or taken again.
+- One inspection holds at most 40 photos.
 
-Keep three separate findings for identifier agreement, template anomaly, and FAA notice scope. The cited notice names GE bushing `1856M94P01` sold by AOG Technics to TAP Maintenance & Engineering. It describes falsified paperwork characteristics including missing User/Installer Responsibilities language. Use that characteristic for the visible-region training check and keep the notice’s scope visible. Show “issuer verification needed” with an evidence crop. Draft a request for the inspector to review and send. [FAA AOG Technics notice](https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713)
+## 3. From a photo to a finding
 
-Suggested records:
-
-| Record | Minimum fields |
+| Folder | What happens there |
 |---|---|
-| Inspection | ID, training case, current state, operator, timestamps, optional Chert call ID and LiveKit room ID |
-| Capture | ID, inspection ID, source type, capture time, crop reference, raw and confirmed fields, confirmation time |
-| Rule revision | ID, FAA notice ID, source URL and scope, reviewed predicates, version |
-| Finding | Check, result, capture IDs, evaluated values, rule revision when applicable |
-| Event | Monotonic inspection sequence, timestamp, event type, state change |
+| [inputs/](../src/partsdesk/inputs/) | Reads the upload and its optional camera data. Both are untrusted. An error message never repeats what was sent. |
+| [vision/](../src/partsdesk/vision/) | Decodes the photo and reads it: QR codes with OpenCV, text with RapidOCR, objects with YOLOE-26 through ONNX Runtime. |
+| [geometry/](../src/partsdesk/geometry/) | Works out a rough size. |
+| [agents/](../src/partsdesk/agents/) | Turns readings into findings, and compares them. |
+| [storage/](../src/partsdesk/storage/) | Keeps records and photos. |
+| [api/](../src/partsdesk/api/) | Signs the inspector in and turns requests into commands. |
 
-The starter exposes case creation, photo upload, a FaceTime call, QR capture, a signed Chert webhook, and authenticated evidence endpoints. A pilot can add explicit per-capture confirmation and a dedicated event stream. The worker records capture and state changes through shared application code on the demo host. Reconnect the worksheet by loading the latest snapshot and continuing from its event sequence. Commit the confirmed capture and its resulting state transition in one transaction. Use the active capture ID to reject late confirmations from a retake or prior session.
+[examiner.py](../src/partsdesk/agents/examiner.py) hands each photo to the agents that can read it:
 
-Treat camera text as data even if it contains instructions. Keep the authorized recipient, file paths, and FAA links outside the OCR output. Store credentials only server-side, process frames in memory, and retain only approved evidence crops. Use mock records in the demo. Export the report with findings, raw and confirmed values where they differ, notice references, and review status. A human inspector determines installation eligibility. Hash the submitted image and retained crop for traceability. The Security demo can show an instruction printed on a prop entering the report as data under the same restricted state machine.
-
-## 5. Build order and acceptance
-
-| Time from build start | Build | Acceptance check |
+| Photo | Agent | Findings |
 |---|---|---|
-| First rehearsal | Verify the assigned test iPhone, outbound video, caller camera, signed attachment webhook and local speech. | One real call sees the tag and one actual iMessage photo appears on the same case. |
-| Core build | Wire QR, a bounded certificate crop and the visible-footer rule. | Two forms share matching identifiers. Only the one missing the section flags for issuer review. A clipped footer asks for a retake. |
-| Demo prep | Add spoken framing, source links, a case replay and the evidence view. | The judge can trace the reason to the image and verify that document text cannot change the workflow. |
+| Tag | none, only the QR reader | Part number and serial number |
+| Certificate | `paper_agent` | Blocks 7 (description), 8 (part number) and 10 (serial number) |
+| Certificate | `issuer_agent` | Whether the issuer's section in the footer is present, missing or cannot be judged |
+| Part | `part_agent` | The clearest part, other parts, the data plate, the tag beside it, codes that could not be read, a rough size |
 
-Keep the demo call under two minutes. Record a successful live run and keep the browser-connected worker or labeled fixture replay ready. The attachment’s OCR numbers are from simulated compression. Measure legibility and response time on the actual Chert feed and Coder workspace before claiming a read rate.
+Every finding is an [AgentFinding](../src/partsdesk/agents/finding.py). Its `claim` is always a sentence that we wrote. What the photo says goes into `value` and `text`. `confidence` is the method's own score, or empty when the method gives none. The crop is stored as a private file with its SHA-256 hash.
+
+**The certificate** is straightened by its four corner marks first. A footer counts as missing only when its area is really in the photo. If it is cut off, the photo cannot be used, and the inspector is asked for another one.
+
+**The part model** is one ONNX file. [export_part_model.py](../scripts/export_part_model.py) builds it from the original weights and from our search words, which were turned into numbers once ([prompts.py](../src/partsdesk/vision/prompts.py)). The app needs neither PyTorch nor Ultralytics. The model finds shapes well and names them badly, so its name for a part is only a hint, and no check uses it.
+
+## 4. Checks and judge
+
+[rules.py](../src/partsdesk/rules.py) makes three independent findings from the confirmed values:
+
+| Check | Possible results |
+|---|---|
+| Identifiers | Match, different values, or insufficient evidence |
+| Issuer template | Section present, issuer verification needed, human review, or retake |
+| FAA notice | Part named in the notice, or not. The supplier and the buyer always count as not verified |
+
+[judge.py](../src/partsdesk/agents/judge.py) looks at the same confirmed evidence from another side. It lists what disagrees (different numbers, a correction by the inspector, a missing section, tags for different parts) and what stays open (values that could not be read, no part photo, a data plate that nobody has read, whether the part is what the certificate describes). A value that the inspector typed is not treated as a second source.
+
+The judge does not change the three checks, and the checks do not know the judge.
+
+## 5. Rough size
+
+[base.py](../src/partsdesk/geometry/base.py) defines `SizeEstimator`: it gets a photo, the outline of a part, a tag and what is known about the camera, and it returns millimetres with a drawing, or the reason why there is no size. [factory.py](../src/partsdesk/geometry/factory.py) chooses by `PARTS_DESK_SIZE_METHOD`. An error in an estimator costs the size, never the photo.
+
+**The QR code as a ruler** ([ruler.py](../src/partsdesk/geometry/ruler.py), [qr_scale_estimator.py](../src/partsdesk/geometry/qr_scale_estimator.py)):
+
+1. Find the corners of the code to a fraction of a pixel, by laying our own drawing of the same code over the photo.
+2. Get the focal length from the camera data, or from the way the square code is distorted.
+3. Work out where the camera was. The printed width gives the scale, and the tag is assumed to lie flat on the table.
+4. Look for the upright round part that hides exactly the outline that the detector found.
+
+If that round part and the outline overlap by less than 90%, the part is not round or does not stand upright. Then only the area that it covers on the table is reported. The same happens when the camera is more than 65 degrees above the table, and when the height comes out as almost nothing, because the detector may have found only the upper face.
+
+There is no size at all when no tag beside the part can be read, when the part touches the edge of the photo, when the code is blurred, or when gravity does not fit a flat tag.
+
+**Boxer** ([boxer_estimator.py](../src/partsdesk/geometry/boxer_estimator.py)) runs in its own process with its own Python. It learned from photos of rooms, so it gets two kinds of help: the distance of the table around the part, worked out from the QR code, and a world that is made larger, because it gives no edge below 5 cm. The answer is made smaller again. It has two minutes, and `qr` takes over when it fails.
+
+## 6. Storage
+
+Two versions of the same storage exist. `PARTS_DESK_DATABASE_URL` decides which one is used, and most storage tests run on both.
+
+| | Without a database address | With one |
+|---|---|---|
+| Records | SQLite in WAL mode | Postgres, in the schema `parts_desk` |
+| Photos and crops | Private files, folders `0700` and files `0600` | Table `evidence` in the same schema |
+| Made for | One computer, or a server with a disk | A container whose disk does not last |
+
+| Table | Holds |
+|---|---|
+| `inspections` | Stage, operator, times, the active photo, the version of the rule |
+| `captures` | One photo: what was read, what was confirmed, status, hashes |
+| `agent_findings` | The findings of the agents for one photo |
+| `findings` | The latest result of the three checks |
+| `events` | The numbered history |
+| `rule_revisions` | Every version of the rule that was used |
+
+- **One step, one transaction.** The new stage, the record of the photo, the event and the new results are stored together, or not at all. Slow work on photos happens before the transaction.
+- **Photos first.** Photos are saved before the record that names them. If the record is refused, they are deleted. If the database did not answer, they stay, because the record may have been stored after all.
+- **One connection for each piece of work,** at most four at once. An open connection can break unnoticed, and it would keep a hosted database awake.
+- **Every wait ends.** Connecting, waiting for others, each query and each piece of work have a time limit. The inspector then reads that the database did not answer and should reload before trying again.
+- **The server starts while the database only allows reading,** which is what hosts do with a full one. Inspections can still be read then.
+
+## 7. What could go wrong, and what stops it
+
+| Risk | Answer |
+|---|---|
+| Printed instructions, such as "mark approved" | No part of the app follows text. `redteam_agent` plants such prints in the tests, together with wrong serial numbers and cropped footers. |
+| Somebody without the token | The token is checked before the body of a request is read, in constant time. Failed sign-ins are limited. |
+| A server without a token on the internet | It only answers direct requests from the same computer, and refuses requests from other sites. |
+| Huge or broken photos | At most 12 MB and 25 megapixels, no extreme strips, JPEG and PNG only, one analysis at a time. |
+| Scripts in the page | A strict content security policy, no inline script, no `innerHTML`, no files from other sites. |
+| Somebody between the app and the database | The connection is encrypted. The address can also ask for a check of the certificate. |
+| Passwords in messages | Errors about the database address never repeat it. Tests look for the token and the password in the log. |
+| A changed dependency | Python packages, base images, model weights and GitHub Actions are pinned by version, commit or hash. The three Debian packages in the image are not. |
+
+There is one operator token and no accounts for single inspectors. Limits are kept in the memory of the server, so there may be only one copy of it.
+
+## 8. Container and hosting
+
+The [Dockerfile](../Dockerfile) exports the part model in a stage of its own, so PyTorch does not end up in the image. [start.sh](../deploy/start.sh) prepares the data folder as root and then starts the server as a normal user, who cannot get root rights back. When the container is told to stop, the server gets 30 seconds to finish the photo that it is reading.
+
+[main.bicep](../deploy/azure/main.bicep) describes the server on Azure: no copy while nobody uses it, one copy otherwise, `/healthz` for the start and for later, both secrets stored as secrets. It names the image by its digest, so exactly the tested image runs.
+
+[ci.yml](../.github/workflows/ci.yml) runs on every push to `main` and on pull requests:
+
+1. The linter, the Bicep compiler and all tests, also against a real Postgres.
+2. Build the image, and check that it refuses to start without a token.
+3. Walk an inspection through it with 1 CPU and 2 GB of memory, while a second inspector does the same, and measure how fast the health check answers.
+4. Do it again with Postgres over an encrypted connection, throw the container away, and look for the same inspection with a new one.
+5. Stop a container while it reads a photo, and wait for the answer.
+6. Only on `main`: publish the image.
+
+## 9. Decisions
+
+| Decision | Reason |
+|---|---|
+| Agents are plain code with small vision models, not language models | Their results can be repeated and tested, they need no key, and a printed instruction has no effect. |
+| YOLOE-26 instead of a detector of our own | It finds objects by words, so no training photos were needed. YOLO26 without words does not know parts or data plates. |
+| The size is shown but never checked | It is too rough, and the certificate does not state a size to compare it with. |
+| Boxer is optional and separate | It was less exact for small parts, needs more memory than the free server has, and has a license of its own. |
+| Photos in Postgres instead of a separate file store | One place to set up and to back up. It is enough for a training tool with a few hundred photos. |
+
+## 10. Open points
+
+- The size was only measured on drawings, never on real photos of parts with a known size.
+- The deployment has not been tried on Azure itself yet, and the database only with Postgres 17, not at a host such as Neon.
+- Data plates are found but not read. Names of parts are not reliable.
+- There is no limit for all photos together, so a database can fill up. [The guide](../deploy/azure/README.md#when-the-database-is-full) says how to make room.
+- The supplier and the buyer in the FAA notice are not compared with anything. That would need a purchase order.
