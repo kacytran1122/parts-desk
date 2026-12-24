@@ -79,9 +79,10 @@ def test_the_outline_follows_the_part_and_not_its_box() -> None:
     assert center == pytest.approx((400, 400), abs=6) and radius == pytest.approx(200, abs=8)
 
 
-def test_without_a_usable_mask_the_outline_is_the_box() -> None:
-    (ring,), _ = PartDetector(FakeSession((*RING[:2], "no mask"))).detect(PHOTO)
-    assert ring.outline == ((200, 200), (600, 200), (600, 600), (200, 600))
+def test_an_object_without_an_outline_is_left_out() -> None:
+    parts, _ = PartDetector(FakeSession((*RING[:2], "no mask"), ({"tube": 0.4}, (400, 200, 500, 300), "box"))).detect(
+        PHOTO)
+    assert [part.name for part in parts] == ["tube"]
 
 
 def test_a_box_that_reaches_over_the_edge_is_cut_to_the_photo() -> None:

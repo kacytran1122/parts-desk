@@ -77,19 +77,15 @@ def _corners(center_box: np.ndarray) -> np.ndarray:
     return np.array([[x - width / 2, y - height / 2], [x + width / 2, y + height / 2]])
 
 
-def _outline(mask: np.ndarray, corners: np.ndarray) -> np.ndarray:
-    """The edge of the object's mask inside its box, or the box itself when the mask is empty."""
+def _outline(mask: np.ndarray, corners: np.ndarray) -> np.ndarray | None:
+    """The edge of the object's mask inside its box."""
     (x1, y1), (x2, y2) = np.clip(np.rint(corners), 0, MODEL_EDGE).astype(int)
     shape = cv2.resize(mask, (MODEL_EDGE, MODEL_EDGE), interpolation=cv2.INTER_LINEAR) > 0
     inside = np.zeros_like(shape)
     inside[y1:y2, x1:x2] = shape[y1:y2, x1:x2]
     edges, _ = cv2.findContours(inside.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if edges:
-        largest = max(edges, key=cv2.contourArea)
-        if cv2.contourArea(largest) > 0:
-            return largest[:, 0]
-    (left, top), (right, bottom) = corners
-    return np.array([[left, top], [right, top], [right, bottom], [left, bottom]])
+    largest = max(edges, key=cv2.contourArea, default=None)
+    return largest[:, 0] if largest is not None and cv2.contourArea(largest) > 0 else None
 
 
 def _preference(scores: np.ndarray) -> np.ndarray:
@@ -107,12 +103,16 @@ def _distinct(candidates: np.ndarray) -> np.ndarray:
     return strong[np.array(chosen, dtype=int).ravel()[:MAX_OBJECTS]]
 
 
-def _detection(row: np.ndarray, masks: np.ndarray, view: _View) -> Detection:
+def _detection(row: np.ndarray, masks: np.ndarray, view: _View) -> Detection | None:
+    """None without an outline. The real model has always given one, and a box in its place would be measured."""
     corners, scores = _corners(row[:BOX_VALUES]), row[NAME_COLUMNS]
     best = int(_preference(scores).argmax())
     mask = np.tensordot(row[NAME_COLUMNS.stop:], masks, axes=1).astype(np.float32)
     x1, y1, x2, y2 = np.rint(view.to_photo(corners)).astype(int).ravel().tolist()
-    outline = tuple((x, y) for x, y in view.to_photo(_outline(mask, corners)).tolist())
+    edge = _outline(mask, corners)
+    if edge is None:
+        return None
+    outline = tuple((x, y) for x, y in view.to_photo(edge).tolist())
     return Detection(NAMES[best], float(scores[best]), (x1, y1, x2, y2), outline)
 
 
@@ -142,7 +142,7 @@ class PartDetector:
     def detect(self, photo: np.ndarray) -> Detections:
         blob, view = _model_input(photo)
         rows, masks = self._session.run(["output0", "output1"], {"images": blob})
-        found = sorted((_detection(row, masks[0], view) for row in _distinct(rows[0].T)),
-                       key=lambda item: item.score, reverse=True)
+        objects = (_detection(row, masks[0], view) for row in _distinct(rows[0].T))
+        found = sorted(filter(None, objects), key=lambda item: item.score, reverse=True)
         return Detections(tuple(item for item in found if item.name in PART_NAMES),
                           tuple(item for item in found if item.name in PLATE_NAMES))
