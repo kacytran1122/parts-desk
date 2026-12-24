@@ -28,6 +28,11 @@ class TagReading:
     part: str
     serial: str
 
+    @property
+    def payload(self) -> str:
+        """The text inside the printed QR code."""
+        return f"PD1|{self.part}|{self.serial}"
+
 
 @dataclass(frozen=True)
 class LocatedTag:

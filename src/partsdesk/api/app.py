@@ -19,6 +19,7 @@ from partsdesk.api.auth import require_operator
 from partsdesk.api.deps import ANALYSIS_LIMIT, FAILED_LOGIN_LIMIT, WRITE_LIMIT, SlidingWindow
 from partsdesk.api.gate import RequestGate
 from partsdesk.config import Settings
+from partsdesk.geometry.factory import size_estimator
 from partsdesk.inputs.upload import CameraPoseError, UploadTooLarge
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, PartPhotosUnavailable, StaleCapture,
@@ -67,7 +68,8 @@ def _install_error_handlers(app: FastAPI) -> None:
 
 
 def _service(settings: Settings) -> InspectionService:
-    reader = PartPhotoReader(PartDetector.load(settings.part_model)) if settings.part_model else None
+    reader = (PartPhotoReader(PartDetector.load(settings.part_model), size_estimator())
+              if settings.part_model else None)
     return InspectionService(settings.db_path, EvidenceStore(settings.evidence_dir), GE_FOOTER_RULE,
                              part_reader=reader)
 

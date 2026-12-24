@@ -90,3 +90,10 @@ def test_a_token_that_cannot_be_sent_is_refused_and_not_repeated(monkeypatch: py
     with pytest.raises(SystemExit) as stopped:
         check_deployment.main()
     assert "token" in str(stopped.value) and TOKEN not in str(stopped.value)
+
+
+@pytest.mark.parametrize(("size", "right"), [
+    ("48 × 48 × 36 mm", True), ("49 × 49 × 35 mm", True), ("48 × 48 × 30 mm", False), ("covers 62 × 38 mm", False),
+    (None, False)])
+def test_the_training_part_has_to_come_out_with_its_true_size(size: str | None, right: bool) -> None:
+    assert check_deployment.is_the_training_part(size) is right

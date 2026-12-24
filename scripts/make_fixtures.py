@@ -1,14 +1,15 @@
-"""Render the printable synthetic training tag, the exercise certificates and the part photo.
+"""Render the printable synthetic training tag, the exercise certificates and the part photo with its camera data.
 
 Usage: uv run python scripts/make_fixtures.py
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import cv2
 import numpy as np
-from bench_scene import training_scene
+from bench_scene import QR_WIDTH, Scene, training_scene
 from PIL import Image, ImageDraw, ImageFont
 
 from partsdesk.rules import NOTICE_PART
@@ -65,9 +66,9 @@ def tag(serial: str = SERIAL) -> Image.Image:
     return image
 
 
-def part_photo() -> np.ndarray:
+def part_scene() -> Scene:
     picture = cv2.cvtColor(np.asarray(tag()), cv2.COLOR_RGB2BGR)
-    return training_scene(picture, NOTICE_PART, SERIAL).draw(smooth=2)
+    return training_scene(picture, NOTICE_PART, SERIAL)
 
 
 def main() -> None:
@@ -75,7 +76,10 @@ def main() -> None:
     tag().save(OUT / "tag.png")
     for kind in CERTIFICATES:
         certificate(kind).save(OUT / f"{kind}.png")
-    cv2.imwrite(str(OUT / "part.jpg"), part_photo(), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+    scene = part_scene()
+    cv2.imwrite(str(OUT / "part.jpg"), scene.draw(smooth=2), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+    known = {"qr_width_mm": QR_WIDTH, "camera": scene.camera.pose()}
+    (OUT / "part.json").write_text(json.dumps(known, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

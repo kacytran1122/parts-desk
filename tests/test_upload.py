@@ -50,6 +50,11 @@ def test_pose_cannot_be_changed_after_validation() -> None:
     ({"fx": 0}, "fx"),
     ({"fy": -10}, "fy"),
     ({"fx": "3000"}, "fx"),
+    ({"fx": 1e-300}, "fx"),
+    ({"fy": 5e-324}, "fy"),
+    ({"fx": 400}, "fx"),  # sees almost everything in front of it
+    ({"fy": 500_000}, "fy"),  # sees half a degree
+    ({"width": 4, "height": 3, "cx": 2, "cy": 1, "fx": 1e6, "fy": 1e6}, "fx"),
     ({"width": 0}, "width"),
     ({"height": 10_000_000}, "height"),
     ({"cx": 5000}, "cx"),

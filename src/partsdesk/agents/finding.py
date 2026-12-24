@@ -23,6 +23,7 @@ class Subject(StrEnum):
     DATA_PLATE = "data_plate"
     PART_TAG = "part_tag"  # the tag lying beside the part in its photo
     UNREAD_CODES = "unread_codes"  # codes in that photo that could not be read
+    SIZE = "size"  # rough, and never compared with anything
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import HTTPException, Path, Request
 
+from partsdesk.config import Settings
 from partsdesk.service import InspectionService
 
 InspectionId = Annotated[str, Path(pattern=r"^[a-f0-9]{12}$")]
@@ -16,7 +17,7 @@ CaptureId = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
 WINDOW_SECONDS = 60.0
 WRITE_LIMIT = 60
 FAILED_LOGIN_LIMIT = 10
-ANALYSIS_LIMIT = 1  # photos analyzed at once; reading a certificate takes most of a small server's memory
+ANALYSIS_LIMIT = 1  # photos analyzed at once; reading a certificate took 1.3 GB of a 2 GB server's memory
 
 
 class SlidingWindow:
@@ -57,6 +58,10 @@ def client_key(request: Request) -> str:
 
 def get_service(request: Request) -> InspectionService:
     return request.app.state.service
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
 
 
 def limit_writes(request: Request) -> None:
