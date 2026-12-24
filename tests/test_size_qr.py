@@ -45,6 +45,13 @@ def test_a_flat_washer_is_measured() -> None:
     assert (size.length, size.height) == (pytest.approx(60, abs=1.5), pytest.approx(5, abs=1.5))
 
 
+def test_a_tall_part_of_which_only_the_upper_face_was_found_is_not_called_flat() -> None:
+    """A larger, flat disc has the same outline. The part model cut off a few drawn parts like this."""
+    rims = SCENE.bushing.rims()
+    size = measure(view_of(SCENE, rims[rims[:, 2] > 0]))
+    assert (size.shape, size.height) == (Shape.COVERED, None) and size.length > 48
+
+
 def test_the_drawing_shows_the_shape_on_the_part_and_the_ruler_on_the_code() -> None:
     view = view_of(SCENE)
     lower, upper, ruler = measure(view).drawing
