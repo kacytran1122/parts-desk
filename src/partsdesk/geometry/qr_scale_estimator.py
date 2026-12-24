@@ -16,6 +16,9 @@ WIDEST_ANGLE = 75  # degrees; half of what the part covers around the point belo
 # With the real part model, drawn cubes, blocks and parts that lie on their side stayed below this. With a perfect
 # outline a cube can pass, seen from a low angle, so the finding says "if the part is round".
 MIN_FIT = 0.9
+# Of the width. The upper face of a tall part has the same outline as a larger disc without any height, and the part
+# model sometimes finds only that face. Drawn washers came out at 0.05, such faces at 0.02 or less.
+MIN_HEIGHT = 0.025
 RING_POINTS = 72
 
 
@@ -68,7 +71,7 @@ def _upright_round_part(covered: np.ndarray, camera: np.ndarray) -> _RoundPart |
 def _round_size(view: PartView, covered: np.ndarray, ruler: Ruler) -> SizeEstimate | None:
     camera = ruler.camera
     part = _upright_round_part(covered, camera.position) if camera else None
-    if camera is None or part is None:
+    if camera is None or part is None or part.height < MIN_HEIGHT * 2 * part.radius:
         return None
     lower, upper = (camera.project(ring) for ring in part.rings())
     shape = cv2.convexHull(np.float32(np.vstack([lower, upper])))[:, 0]
