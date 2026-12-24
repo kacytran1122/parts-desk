@@ -1,7 +1,7 @@
 """Postgres for cases and photos, for a server whose own files do not last, such as a container on Azure.
 
-It works with a small hosted database: few connections, none of them needed between requests, and nothing
-that outlives a transaction, so an address that shares connections ("transaction pooling") is fine too.
+It is made for a small hosted database: few connections, open only while they are used, and nothing that
+outlives a transaction, so an address that shares connections ("transaction pooling") is fine too.
 """
 from __future__ import annotations
 
@@ -10,27 +10,27 @@ import os
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from threading import BoundedSemaphore
 from typing import Any
 
 import psycopg
 from psycopg import errors, sql
 from psycopg.conninfo import conninfo_to_dict
-from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
+from psycopg.rows import DictRow, dict_row
 
 from partsdesk.storage.database import SCHEMA, Connection, NoAnswer, Rows, StorageUnavailable
 from partsdesk.storage.evidence import EvidenceError, StoredFile, evidence_ref, sha256
 
 SCHEMA_NAME = "parts_desk"  # not "public", which some hosts publish through a web API of their own
 QUEUE = 1856_94_01  # any fixed number; every transaction that may change a case waits in this queue
-MAX_CONNECTIONS = 4
-IDLE_SECONDS = 60  # then a connection is closed, so a hosted database can go to sleep
+MAX_CONNECTIONS = 4  # at once
 CONNECT_SECONDS = 15  # a hosted database may have to wake up first
 # A network may drop a connection without a word. Without these, a request would then wait for many minutes.
-KEEPALIVE = {"keepalives_idle": 30, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 20_000}
+KEEPALIVE = {"keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 20_000}
 LOCAL = {"", "localhost", "127.0.0.1", "::1"}
 LIMITS = {"statement_timeout": "20s", "lock_timeout": "15s",
           "idle_in_transaction_session_timeout": "30s"}  # so a server that vanished does not block the queue
+LOST = (psycopg.OperationalError, errors.IdleInTransactionSessionTimeout)
 # SQLite counts its rows by itself. The photos are files there.
 ONLY_HERE = """
 ALTER TABLE captures ADD COLUMN IF NOT EXISTS rowid BIGINT GENERATED ALWAYS AS IDENTITY;
@@ -67,7 +67,7 @@ def _read_address(url: str) -> dict[str, Any]:
 
 def _encryption(given: Mapping[str, Any]) -> str:
     """At least encrypted. "verify-..." also checks who is at the other end."""
-    if given.get("sslrootcert") == "system":
+    if (given.get("sslrootcert") or os.environ.get("PGSSLROOTCERT")) == "system":
         return "verify-full"  # it accepts nothing less
     asked = os.environ.get("PGSSLMODE", "")
     return asked if asked.startswith("verify-") else "require"
@@ -96,15 +96,11 @@ class _Queries:
             self.execute(query, values)
 
 
-def _configure(connection: psycopg.Connection) -> None:
-    connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED  # sees what the one before it has changed
-
-
-def _create_tables(connection: psycopg.Connection, schema: str) -> None:
+def _create_tables(connection: psycopg.Connection[DictRow], schema: str) -> None:
     """Changes nothing when they are up to date, so the server also starts while the database only allows reading."""
     version = sha256(TABLES.encode())
-    if connection.execute("SELECT obj_description(to_regnamespace(%s), 'pg_namespace')",
-                          (schema,)).fetchone() == (version,):
+    found = connection.execute("SELECT obj_description(to_regnamespace(%s), 'pg_namespace') AS version", (schema,))
+    if found.fetchone()["version"] == version:
         return
     name = sql.Identifier(schema)
     connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(name))
@@ -113,6 +109,9 @@ def _create_tables(connection: psycopg.Connection, schema: str) -> None:
 
 
 class PostgresDatabase:
+    """One connection per unit of work. One that stays open could break in the meantime, and would keep a hosted
+    database from going to sleep."""
+
     def __init__(self, url: str, schema: str | None = None) -> None:
         schema = schema or SCHEMA_NAME
         limits = sql.SQL("; ").join(sql.SQL("SET LOCAL {} TO {}").format(sql.Identifier(limit), sql.Literal(value))
@@ -120,18 +119,18 @@ class PostgresDatabase:
         self._together = sql.SQL("{}; SET LOCAL search_path TO {}").format(limits, sql.Identifier(schema))
         self._alone = sql.SQL("{}; SELECT pg_advisory_xact_lock({})").format(self._together, sql.Literal(QUEUE))
         self._reading = sql.SQL("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY; {}").format(self._together)
-        options = connection_options(url)
+        self._options, self._places = connection_options(url), BoundedSemaphore(MAX_CONNECTIONS)
         try:
-            with psycopg.connect(**options) as connection:
+            with self._connect() as connection, connection.transaction():
                 connection.execute(self._alone)
                 _create_tables(connection, schema)
         except psycopg.Error as error:
             raise DatabaseSetupError(f"The database cannot be used: {error}") from None
-        self._pool = ConnectionPool(
-            kwargs={**options, "autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
-            min_size=0, max_size=MAX_CONNECTIONS, max_idle=IDLE_SECONDS, timeout=CONNECT_SECONDS,
-            reconnect_timeout=CONNECT_SECONDS,  # else it waits longer and longer after an outage
-            open=True, name="parts-desk", configure=_configure, check=ConnectionPool.check_connection)
+
+    def _connect(self) -> psycopg.Connection[DictRow]:
+        connection = psycopg.connect(**self._options, autocommit=True, prepare_threshold=None, row_factory=dict_row)
+        connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED  # sees what the one before it has changed
+        return connection
 
     def transaction(self, alone: bool = True) -> AbstractContextManager[Connection]:
         """`alone` waits for all others that are, like SQLite does. Photos never change, so they need not wait."""
@@ -142,19 +141,24 @@ class PostgresDatabase:
 
     @contextmanager
     def _work(self, first: sql.Composed) -> Iterator[Connection]:
+        storing = False
+        if not self._places.acquire(timeout=CONNECT_SECONDS):
+            raise NoAnswer(NO_ANSWER)
         try:
-            with self._pool.connection() as connection, connection.transaction():
+            with self._connect() as connection, connection.transaction():
                 connection.execute(first)
                 yield _Queries(connection)
+                storing = True  # from here on, any error leaves open whether it was stored
         except (errors.DiskFull, errors.ReadOnlySqlTransaction) as error:
             log.warning("The database refused a change: %s", error)
             raise StorageUnavailable(FULL if isinstance(error, errors.DiskFull) else ONLY_READING) from error
-        except (psycopg.OperationalError, errors.IdleInTransactionSessionTimeout) as error:
+        except psycopg.Error as error:
+            if not storing and not isinstance(error, LOST):
+                raise
             log.warning("The database did not answer: %s", error)
             raise NoAnswer(NO_ANSWER) from error
-
-    def close(self) -> None:
-        self._pool.close()
+        finally:
+            self._places.release()
 
 
 class PostgresEvidence:

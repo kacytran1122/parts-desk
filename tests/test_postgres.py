@@ -6,6 +6,7 @@ import time
 import traceback
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 
 import psycopg
@@ -21,7 +22,8 @@ from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.storage import repository as repo
 from partsdesk.storage.database import NoAnswer, StorageUnavailable
 from partsdesk.storage.factory import Storage
-from partsdesk.storage.postgres import LIMITS, TABLES, DatabaseSetupError, PostgresDatabase, connection_options
+from partsdesk.storage.postgres import (LIMITS, MAX_CONNECTIONS, TABLES, DatabaseSetupError, PostgresDatabase,
+                                         connection_options)
 
 CASE = Inspection("abc123", "judging", Stage.AWAITING_TAG, "operator", 1.5, 1.5, None, 0)
 
@@ -38,6 +40,10 @@ def storage(tmp_path: Path) -> Iterator[Storage]:
 def url_with(setting: str) -> str:
     """The address of the same database, with another default for its sessions."""
     return f"{URL}{'&' if '?' in URL else '?'}options=-c%20{setting.replace('=', '%3D')}"
+
+
+def nobody_there(*_: object, **__: object) -> None:
+    raise psycopg.OperationalError("connection refused")
 
 
 # The address ------------------------------------------------------------------
@@ -58,9 +64,12 @@ def test_the_way_to_another_computer_is_encrypted(url: str, mode: str | None) ->
     assert connection_options(url).get("sslmode") == mode
 
 
-@pytest.mark.parametrize(("setting", "mode"), [("verify-full", "verify-full"), ("disable", "require")])
-def test_the_environment_can_only_ask_for_more(monkeypatch: pytest.MonkeyPatch, setting: str, mode: str) -> None:
-    monkeypatch.setenv("PGSSLMODE", setting)
+@pytest.mark.parametrize(("name", "value", "mode"), [
+    ("PGSSLMODE", "verify-full", "verify-full"), ("PGSSLMODE", "disable", "require"),
+    ("PGSSLROOTCERT", "system", "verify-full")])
+def test_the_environment_can_only_ask_for_more(
+        monkeypatch: pytest.MonkeyPatch, name: str, value: str, mode: str) -> None:
+    monkeypatch.setenv(name, value)
     assert connection_options("postgresql://desk:secret@db.example.com/parts")["sslmode"] == mode
 
 
@@ -108,33 +117,26 @@ def test_the_tables_are_not_in_the_public_schema(storage: Storage) -> None:
 def test_starting_again_keeps_the_cases() -> None:
     with own_schema() as schema:
         for _ in range(2):
-            database = PostgresDatabase(URL, schema)
-            with database.transaction() as db:
+            with PostgresDatabase(URL, schema).transaction() as db:
                 repo.add_rule(db, GE_FOOTER_RULE)
                 if not list(db.execute("SELECT id FROM inspections")):
                     repo.insert_inspection(db, CASE, GE_FOOTER_RULE)
-            database.close()
-        database = PostgresDatabase(URL, schema)
-        with database.transaction() as db:
+        with PostgresDatabase(URL, schema).reading() as db:
             assert repo.get_inspection(db, CASE.id) == CASE
-        database.close()
 
 
 def test_starting_again_brings_new_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     with own_schema() as schema:
-        PostgresDatabase(URL, schema).close()
+        PostgresDatabase(URL, schema)
         monkeypatch.setattr("partsdesk.storage.postgres.TABLES", TABLES + "CREATE TABLE later(id TEXT)")
         for _ in range(2):  # the second time, creating it would fail
-            database = PostgresDatabase(URL, schema)
-            with database.reading() as db:
+            with PostgresDatabase(URL, schema).reading() as db:
                 assert list(db.execute("SELECT id FROM later")) == []
-            database.close()
 
 
 def test_several_servers_can_start_at_once() -> None:
     with own_schema() as schema, ThreadPoolExecutor(8) as threads:
-        for database in threads.map(lambda _: PostgresDatabase(URL, schema), range(8)):
-            database.close()
+        assert len(list(threads.map(lambda _: PostgresDatabase(URL, schema), range(8)))) == 8
 
 
 @pytest.mark.parametrize("use", ["transaction", "reading"])
@@ -149,7 +151,6 @@ def test_a_change_sees_what_the_one_before_it_has_stored() -> None:
         database = PostgresDatabase(url_with("default_transaction_isolation=serializable"), schema)
         with database.transaction() as db:
             assert db.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"] == "read committed"
-        database.close()
 
 
 def test_nothing_stays_behind_on_a_connection(storage: Storage) -> None:
@@ -160,55 +161,39 @@ def test_nothing_stays_behind_on_a_connection(storage: Storage) -> None:
         assert list(db.execute("SELECT name FROM pg_prepared_statements")) == []
 
 
-def test_connections_are_closed_when_nobody_needs_them(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Else a hosted database never goes to sleep, and its free hours run out."""
-    monkeypatch.setattr("partsdesk.storage.postgres.IDLE_SECONDS", 0.2)
-    with own_schema() as schema, psycopg.connect(URL, autocommit=True) as other:
-        database = PostgresDatabase(URL, schema)
-        with database.transaction() as db:
-            process = db.execute("SELECT pg_backend_pid() AS process").fetchone()["process"]
-        deadline = time.monotonic() + 10
-        while other.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s", (process,)).fetchone():
-            assert time.monotonic() < deadline, "The connection stays open."
-            time.sleep(0.05)
-        database.close()
-
-
-def test_a_connection_that_the_host_closed_is_replaced(storage: Storage) -> None:
+def test_no_connection_stays_open(storage: Storage) -> None:
+    """It could break in the meantime, and it would keep a hosted database awake until its free hours run out."""
     with storage.database.transaction() as db:
         process = db.execute("SELECT pg_backend_pid() AS process").fetchone()["process"]
     with psycopg.connect(URL, autocommit=True) as other:
-        other.execute("SELECT pg_terminate_backend(%s)", (process,))
-    with storage.database.transaction() as db:
+        deadline = time.monotonic() + 10
+        while other.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s", (process,)).fetchone():
+            assert time.monotonic() < deadline, "The connection stays open."
+            time.sleep(0.01)
+
+
+def test_a_small_database_is_not_flooded_with_connections(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("partsdesk.storage.postgres.CONNECT_SECONDS", 0.1)
+    with ExitStack() as at_once:
+        for _ in range(MAX_CONNECTIONS):
+            at_once.enter_context(storage.database.reading())
+        with pytest.raises(NoAnswer), storage.database.reading():
+            pytest.fail("There was one more connection.")
+    with storage.database.reading() as db:
         assert repo.get_inspection(db, CASE.id) == CASE
 
 
-def test_a_database_that_is_gone_is_reported_in_our_own_words(
-        storage: Storage, caplog: pytest.LogCaptureFixture) -> None:
-    storage.database.close()
-    ref = "abc123/cap-crop.png"
-    for use, what in ((storage.evidence.read, ref), (storage.evidence.delete_all, [ref])):
-        with pytest.raises(NoAnswer, match="^The database did not answer."):
-            use(what)
-    assert "The database did not answer" in caplog.text
-
-
-def test_the_first_request_after_an_outage_works(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Left alone, the pool of connections waits longer after each failure, and requests fail for that long too."""
-    def nobody_there(*_: object, **__: object) -> None:
-        raise psycopg.OperationalError("connection refused")
-
-    monkeypatch.setattr("partsdesk.storage.postgres.CONNECT_SECONDS", 0.4)
-    with own_schema() as schema:
-        database = PostgresDatabase(URL, schema)
-        with monkeypatch.context() as outage:
-            outage.setattr(psycopg.Connection, "connect", nobody_there)
-            for _ in range(4):
-                with pytest.raises(NoAnswer), database.reading():
-                    pytest.fail("There is no connection.")
-        with database.reading() as db:
-            assert list(db.execute("SELECT id FROM inspections")) == []
-        database.close()
+def test_an_outage_is_reported_in_our_own_words_and_leaves_no_trace(
+        storage: Storage, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    ref = storage.evidence.save_all(CASE.id, "cap", {"crop.png": b"x"})["crop.png"].ref
+    with monkeypatch.context() as outage:
+        outage.setattr(psycopg, "connect", nobody_there)
+        for _ in range(MAX_CONNECTIONS):
+            for use, what in ((storage.evidence.read, ref), (storage.evidence.delete_all, [ref])):
+                with pytest.raises(NoAnswer, match="^The database did not answer."):
+                    use(what)
+    assert "The database did not answer: connection refused" in caplog.text
+    assert storage.evidence.read(ref) == b"x"
 
 
 def test_a_change_that_took_too_long_is_reported_like_a_lost_connection(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,7 +203,6 @@ def test_a_change_that_took_too_long_is_reported_like_a_lost_connection(monkeypa
         with pytest.raises(NoAnswer), database.transaction() as db:
             time.sleep(0.4)
             db.execute("SELECT 1")
-        database.close()
 
 
 @pytest.mark.parametrize(("code", "message"), [("53100", "^The database is full."),
@@ -231,6 +215,19 @@ def test_a_database_that_takes_nothing_new_says_so(storage: Storage, code: str, 
     with pytest.raises(StorageUnavailable, match=message) as refused:
         storage.evidence.save_all(CASE.id, "cap", {"crop.png": b"x"})
     assert not isinstance(refused.value, NoAnswer)  # it did answer, so nothing was stored
+
+
+def test_any_error_while_storing_leaves_open_whether_it_was_stored(storage: Storage) -> None:
+    """Some hosts report a connection that broke with a code of their own."""
+    with storage.database.transaction() as db:
+        db.execute("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS "
+                   "$$ BEGIN RAISE EXCEPTION 'the server is gone' USING ERRCODE = 'XX000'; END $$")
+        db.execute("CREATE CONSTRAINT TRIGGER late AFTER INSERT ON events DEFERRABLE INITIALLY DEFERRED "
+                   "FOR EACH ROW EXECUTE FUNCTION refuse()")
+    with pytest.raises(NoAnswer), storage.database.transaction() as db:
+        repo.append_event(db, CASE, "note", "an event", 2.0)
+    with pytest.raises(psycopg.errors.InvalidTextRepresentation), storage.database.transaction() as db:
+        db.execute("SELECT CAST('x' AS INTEGER)")  # before that, a mistake of ours stays one
 
 
 def test_queries_are_sent_one_at_a_time(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,12 +290,12 @@ def test_a_full_database_that_only_allows_reading_still_shows_the_cases(
     assert refused.status_code == 503 and refused.json()["detail"].startswith("The database takes no changes now.")
 
 
-def test_a_server_that_stopped_has_let_go_of_the_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same as a database that stops answering, which has to give a clear error."""
+def test_a_database_that_stops_answering_gives_a_clear_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with own_schema() as schema:
         monkeypatch.setattr("partsdesk.storage.postgres.SCHEMA_NAME", schema)
-        app = create_app(Settings(tmp_path, ops_token=TOKEN, database_url=URL))
-        with TestClient(app) as client:
-            assert post(client, "/api/inspections").status_code == 200
-        answer = post(client, "/api/inspections")
-    assert answer.status_code == 503 and answer.json()["detail"].startswith("The database did not answer.")
+        client = TestClient(create_app(Settings(tmp_path, ops_token=TOKEN, database_url=URL)))
+        with monkeypatch.context() as outage:
+            outage.setattr(psycopg, "connect", nobody_there)
+            answer = post(client, "/api/inspections")
+        assert answer.status_code == 503 and answer.json()["detail"].startswith("The database did not answer.")
+        assert post(client, "/api/inspections").status_code == 200
