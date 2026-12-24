@@ -79,5 +79,37 @@ jobs:
           echo "Highest memory use of each process:"
           docker exec desk sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
           docker image inspect --format 'Image size: {{.Size}} bytes' parts-desk:ci
+      - name: Replace the container, as Azure does, and look for the inspection in Postgres
+        shell: bash  # stops when the first part of a pipe fails
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          PARTS_DESK_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@database/postgres?channel_binding=require"
+          export POSTGRES_PASSWORD PARTS_DESK_OPS_TOKEN PARTS_DESK_DATABASE_URL
+          docker network create desk
+          # The app asks for an encrypted connection. The image brings a certificate for tests like this one.
+          docker run --detach --name database --network desk --env POSTGRES_PASSWORD "$POSTGRES_IMAGE" -c ssl=on \
+            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+          timeout 60 sh -c 'until docker exec database pg_isready --host 127.0.0.1; do sleep 1; done'
+          start() {
+            docker run --detach --name "$1" --network desk --cpus 1 --memory 2g --memory-swap 2g \
+              --publish 127.0.0.1:8001:8000 --env PARTS_DESK_OPS_TOKEN --env PARTS_DESK_DATABASE_URL parts-desk:ci
+          }
+          start before
+          python3 scripts/check_deployment.py http://127.0.0.1:8001 | tee walk.txt
+          number="$(sed -n 's/^Its number is \([0-9a-f]*\)\..*/\1/p' walk.txt)"
+          test -n "$number"
+          echo "Encrypted connections from the app:"
+          docker exec database psql --username postgres --no-align --tuples-only --command \
+            "SELECT ssl, version FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE client_addr IS NOT NULL" \
+            | sort --unique | tee encrypted.txt
+          grep --quiet '^t|TLS' encrypted.txt
+          if grep --quiet '^f' encrypted.txt; then echo "A connection was not encrypted."; exit 1; fi
+          test -z "$(docker exec before find /var/data -type f)"
+          docker exec before test -s /etc/ssl/certs/ca-certificates.crt  # .env.example names it
+          docker exec before sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
+          docker rm --force before
+          start after
+          python3 scripts/check_deployment.py http://127.0.0.1:8001 "$number"
       - if: failure()
-        run: docker logs desk
+        run: for name in desk database before after; do echo "== $name"; docker logs "$name" || true; done

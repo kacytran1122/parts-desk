@@ -5,9 +5,12 @@ import threading
 import urllib.error
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import check_deployment
 import pytest
+from fastapi.testclient import TestClient
+from test_api import AUTH, make_client, start_with_confirmed_tag
 
 TOKEN = "not-a-real-token"
 
@@ -90,6 +93,38 @@ def test_a_token_that_cannot_be_sent_is_refused_and_not_repeated(monkeypatch: py
     with pytest.raises(SystemExit) as stopped:
         check_deployment.main()
     assert "token" in str(stopped.value) and TOKEN not in str(stopped.value)
+
+
+class RealApp:
+    """The app, asked the way the script asks a server."""
+
+    def __init__(self, client: TestClient) -> None:
+        self._client = client
+
+    def get(self, path: str) -> bytes:
+        return self._client.get(path, headers=AUTH).content
+
+
+def test_an_earlier_inspection_has_to_be_there_with_the_same_photos(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    client, _ = make_client(tmp_path)
+    key = start_with_confirmed_tag(client)
+    check_deployment.look_again(RealApp(client), key)
+    assert "its photos are the same: 1" in capsys.readouterr().out
+    (photo,) = (tmp_path / "evidence").rglob("*-original.png")
+    photo.write_bytes(b"\x89PNG\r\n\x1a\nanother photo")
+    with pytest.raises(SystemExit, match="photos are the same"):
+        check_deployment.look_again(RealApp(client), key)
+    with pytest.raises(SystemExit, match="still there"):
+        check_deployment.look_again(RealApp(client), "0123456789ab")
+
+
+def test_only_the_number_of_an_inspection_is_looked_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_DESK_OPS_TOKEN", TOKEN)
+    monkeypatch.setattr("sys.argv", ["check_deployment.py", "http://127.0.0.1:9", "../config"])
+    monkeypatch.setattr(check_deployment, "START_SECONDS", 0)
+    with pytest.raises(SystemExit, match="number of an inspection"):
+        check_deployment.main()
 
 
 @pytest.mark.parametrize(("size", "right"), [
