@@ -8,6 +8,7 @@ from enum import StrEnum
 
 class Agent(StrEnum):
     PAPER = "paper_agent"
+    PART = "part_agent"
     ISSUER = "issuer_agent"
     RED_TEAM = "redteam_agent"  # test only
 
@@ -17,6 +18,10 @@ class Subject(StrEnum):
     PART_NUMBER = "part_number"
     SERIAL_NUMBER = "serial_number"
     ISSUER_FOOTER = "issuer_footer"
+    PART = "part"
+    OTHER_PARTS = "other_parts"
+    DATA_PLATE = "data_plate"
+    PART_TAG = "part_tag"  # the tag lying beside the part in its photo
 
 
 @dataclass(frozen=True)
