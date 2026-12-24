@@ -9,7 +9,6 @@ import httpx
 import pytest
 from test_api import AUTH, FIXTURES, TOKEN, make_client, post
 
-from partsdesk.api.deps import ANALYSIS_LIMIT
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService
 from partsdesk.storage.evidence import EvidenceStore
@@ -85,7 +84,7 @@ def test_refusals_keep_the_security_headers(tmp_path: Path) -> None:
     assert refused.headers["strict-transport-security"].startswith("max-age=")
 
 
-def test_only_a_few_photos_are_analyzed_at_once(tmp_path: Path) -> None:
+def test_photos_are_analyzed_one_at_a_time(tmp_path: Path) -> None:
     client, app = make_client(tmp_path)
     lock, running, busiest = threading.Lock(), [0], [0]
 
@@ -112,4 +111,4 @@ def test_only_a_few_photos_are_analyzed_at_once(tmp_path: Path) -> None:
         return [response.status_code for response in sent]
 
     assert asyncio.run(upload_all()) == [200] * 6
-    assert busiest[0] == ANALYSIS_LIMIT
+    assert busiest[0] == 1

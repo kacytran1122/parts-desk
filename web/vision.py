@@ -10,6 +10,7 @@ from rapidocr_onnxruntime import RapidOCR
 
 MAX_BYTES = 12 * 1024 * 1024
 MAX_PIXELS = 24_000_000
+MAX_SIDE_RATIO = 10
 PAGE = (1200, 780)
 MARKER_SIZE = 76
 ANCHORS = {10: (40, 35), 11: (1084, 35), 12: (40, 660), 13: (1084, 660)}
@@ -34,6 +35,9 @@ def decode_image(data):
         with Image.open(io.BytesIO(data)) as source:
             if source.format not in {"JPEG", "PNG"} or source.width * source.height > MAX_PIXELS:
                 raise CaptureError("Use a JPEG or PNG under 24 megapixels.")
+            # Rows cost memory too: a strip one pixel wide can need over 1 GB.
+            if max(source.size) > MAX_SIDE_RATIO * min(source.size):
+                raise CaptureError("This is a long strip. Use a normal photo.")
             rgb = np.asarray(ImageOps.exif_transpose(source).convert("RGB"))
     except CaptureError:
         raise

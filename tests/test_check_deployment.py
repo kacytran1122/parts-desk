@@ -1,0 +1,92 @@
+"""The deployment check carries the operator token, so it must not leak it."""
+from __future__ import annotations
+
+import threading
+import urllib.error
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import check_deployment
+import pytest
+
+TOKEN = "not-a-real-token"
+
+
+class Listener(HTTPServer):
+    """A local server that writes down which paths were asked for, and with which token."""
+
+    def __init__(self, redirect_to: str = "") -> None:
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.asked: list[tuple[str, str | None]] = []
+        self.redirect_to = redirect_to
+        self.address = f"http://127.0.0.1:{self.server_port}"
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: Listener
+
+    def do_GET(self) -> None:
+        self.server.asked.append((self.path, self.headers["Authorization"]))
+        self.send_response(302 if self.server.redirect_to else 200)
+        if self.server.redirect_to:
+            self.send_header("Location", self.server.redirect_to)
+        self.end_headers()
+        self.wfile.write(b'{"status": "ok"}')
+
+    def log_message(self, *_: object) -> None:
+        """Keep the test output clean."""
+
+
+@pytest.fixture
+def listen() -> Iterator[type[Listener]]:
+    servers: list[Listener] = []
+
+    def start(redirect_to: str = "") -> Listener:
+        servers.append(Listener(redirect_to))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_health_check_does_not_send_the_token(listen) -> None:
+    desk = listen()
+    server = check_deployment.Server(desk.address, TOKEN)
+    check_deployment.wait_until_healthy(server)
+    server.get("/api/config")
+    assert desk.asked == [("/healthz", None), ("/api/config", f"Bearer {TOKEN}")]
+
+
+def test_the_token_does_not_follow_a_redirect(listen) -> None:
+    other = listen()
+    desk = listen(redirect_to=other.address)
+    with pytest.raises(urllib.error.HTTPError):
+        check_deployment.Server(desk.address, TOKEN).get("/api/config")
+    assert len(desk.asked) == 1 and other.asked == []
+
+
+def test_a_proxy_never_sees_what_is_sent_to_this_computer(listen, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk, proxy = listen(), listen()
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", proxy.address)
+    check_deployment.Server(desk.address, TOKEN).get("/api/config")
+    assert len(desk.asked) == 1 and proxy.asked == []
+
+
+@pytest.mark.parametrize("address", ["http://desk.example", "ftp://127.0.0.1", "desk.example"])
+def test_only_https_is_used_for_other_computers(address: str) -> None:
+    with pytest.raises(SystemExit, match="https"):
+        check_deployment.Server(address, TOKEN)
+
+
+def test_a_token_that_cannot_be_sent_is_refused_and_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_DESK_OPS_TOKEN", f"first-line\n{TOKEN}")
+    monkeypatch.setattr("sys.argv", ["check_deployment.py", "http://127.0.0.1:9"])
+    monkeypatch.setattr(check_deployment, "START_SECONDS", 0)
+    with pytest.raises(SystemExit) as stopped:
+        check_deployment.main()
+    assert "token" in str(stopped.value) and TOKEN not in str(stopped.value)

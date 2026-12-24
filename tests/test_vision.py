@@ -2,11 +2,14 @@ import struct
 import zlib
 from pathlib import Path
 
+import numpy as np
 import pytest
+from memory import megabytes_needed
+from PIL import Image
 
 from partsdesk.domain import Visibility
 from partsdesk.vision.certificate import read_certificate
-from partsdesk.vision.images import CaptureError, decode_image, image_type
+from partsdesk.vision.images import CaptureError, decode_image, encode_png, image_type
 from partsdesk.vision.qr import read_tag
 
 FIXTURES = Path(__file__).resolve().parents[1] / "src/partsdesk/static/fixtures"
@@ -48,6 +51,39 @@ PIXELS = png_chunk(b"IDAT", zlib.compress(b"\0" * 52)) + png_chunk(b"IEND", b"")
 def test_broken_images_are_refused_with_a_message_for_the_inspector(data: bytes) -> None:
     with pytest.raises(CaptureError, match="Retake it"):
         decode_image(data)
+
+
+@pytest.mark.parametrize("size", [(3000, 1), (1, 3000), (1100, 100)])
+def test_long_strips_are_not_photos(size: tuple[int, int]) -> None:
+    with pytest.raises(CaptureError, match="long strip"):
+        decode_image(encode_png(np.full((*size, 3), 90, np.uint8)))
+
+
+ORIENTATION = 0x0112
+TURNED_RIGHT = 6  # the phone was held upright
+
+
+def phone_photo(path: Path, width: int, height: int) -> Path:
+    """A photo as phones store it: sideways, with a note that says how to turn it."""
+    note, pixels = Image.Exif(), np.zeros((height, width, 3), np.uint8)
+    note[ORIENTATION] = TURNED_RIGHT
+    pixels[: height // 2] = (250, 20, 20)  # red, on what will be the right half
+    Image.fromarray(pixels).save(path, exif=note, quality=95)
+    return path
+
+
+def test_a_phone_photo_is_turned_upright(tmp_path: Path) -> None:
+    photo = decode_image(phone_photo(tmp_path / "phone.jpg", 400, 300).read_bytes())
+    assert photo.shape == (400, 300, 3) and photo.flags["C_CONTIGUOUS"]
+    blue, green, red = photo[200, 250]
+    assert red > 200 and max(blue, green) < 60 and photo[200, 50].max() < 40
+
+
+def test_a_24_megapixel_phone_photo_fits_in_memory(tmp_path: Path) -> None:
+    photo = phone_photo(tmp_path / "large.jpg", 5712, 4284)
+    needed = megabytes_needed(photo, "from partsdesk.vision.images import decode_image",
+                              "assert decode_image(data).shape == (5712, 4284, 3)")
+    assert needed < 300
 
 
 def test_judging_case_reads_blocks_and_finds_visible_blank_section() -> None:

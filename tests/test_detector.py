@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from part_model import FakeSession
 
-from partsdesk.vision.detector import DetectorError, PartDetector
+from partsdesk.vision.detector import MAX_OBJECTS, DetectorError, PartDetector
 from partsdesk.vision.prompts import PART_NAMES, PLATE_NAMES
 
 PHOTO = np.full((960, 1280, 3), 200, np.uint8)  # the model sees it at half size, 80 pixels from the top
@@ -42,6 +42,14 @@ def test_separate_parts_are_listed_with_the_clearest_first() -> None:
     other = ({"tube": 0.4}, (400, 200, 500, 300), "box")
     parts, _ = PartDetector(FakeSession(other, RING)).detect(PHOTO)
     assert [part.name for part in parts] == ["metal ring", "tube"]
+
+
+def test_only_the_clearest_objects_are_kept() -> None:
+    crowd = [({"metal ring": 0.3 + 0.02 * n}, (10 + 100 * (n % 6), 10 + 100 * (n // 6), 90 + 100 * (n % 6),
+                                              90 + 100 * (n // 6)), "box") for n in range(MAX_OBJECTS + 5)]
+    parts, _ = PartDetector(FakeSession(*crowd)).detect(np.zeros((640, 640, 3), np.uint8))
+    assert [round(part.score, 2) for part in parts] == [round(0.3 + 0.02 * n, 2)
+                                                        for n in reversed(range(5, MAX_OBJECTS + 5))]
 
 
 def test_a_plate_on_a_part_is_reported_next_to_the_part() -> None:
