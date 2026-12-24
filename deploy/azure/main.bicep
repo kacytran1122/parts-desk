@@ -74,7 +74,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           ]
         }
       ]
-      scale: { minReplicas: 0, maxReplicas: 1 } // never more than one: limits on sign-ins and photos are in its memory
+      scale: { minReplicas: 0, maxReplicas: 1 } // one, because the limits on sign-ins and photos are in its memory
     }
   }
 }

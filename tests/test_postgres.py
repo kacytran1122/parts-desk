@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import socket
 import struct
@@ -290,24 +291,33 @@ def test_deleting_an_inspection_deletes_all_of_it(storage: Storage) -> None:
 
 # The whole server -------------------------------------------------------------
 
-def test_the_guide_makes_room_by_deleting_old_inspections_with_their_photos() -> None:
-    [command] = re.findall(r"```sql\n(.+?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL)
+def test_the_guide_makes_room_in_a_database_that_its_host_has_locked() -> None:
+    """The SQL editor of a host sends each block as it is."""
+    commands = re.findall(r"```sql\n(.+?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL)
     now = time.time()
     with own_schema() as schema:
         database = PostgresDatabase(URL, schema)
+        photos = PostgresEvidence(database)
         with database.transaction() as db:
             repo.add_rule(db, GE_FOOTER_RULE)
             for name, days in (("old", 91), ("recent", 89)):
                 changed = replace(CASE, id=name, created_at=now - 200 * DAY, updated_at=now - days * DAY)
                 repo.insert_inspection(db, changed, GE_FOOTER_RULE)
         for name in ("old", "recent"):
-            PostgresEvidence(database).save_all(name, "photo", {"original.png": b"photo"})
-        with psycopg.connect(URL) as owner:
-            assert command.count(f"{SCHEMA_NAME}.") == 1
-            owner.execute(command.replace(f"{SCHEMA_NAME}.", f"{schema}."))
-        with database.reading() as db:
-            assert [row["id"] for row in db.execute("SELECT id FROM inspections")] == ["recent"]
-            assert [row["inspection_id"] for row in db.execute("SELECT inspection_id FROM evidence")] == ["recent"]
+            photos.save_all(name, "photo", {"original.png": os.urandom(500_000)})
+        with psycopg.connect(url_with("default_transaction_read_only=on"), autocommit=True) as owner:
+            def stored_bytes() -> int:
+                return owner.execute("SELECT pg_total_relation_size(%s)", (f"{schema}.evidence",)).fetchone()[0]
+
+            full = stored_bytes()
+            for command in commands:
+                assert command.count(f"{SCHEMA_NAME}.") == 1
+                owner.execute(command.replace(f"{SCHEMA_NAME}.", f"{schema}."))
+            with database.reading() as db:
+                assert [row["id"] for row in db.execute("SELECT id FROM inspections")] == ["recent"]
+                assert [row["inspection_id"] for row in db.execute("SELECT inspection_id FROM evidence")] == ["recent"]
+            photos.save_all("recent", "next", {"original.png": os.urandom(400_000)})
+            assert stored_bytes() - full < 100_000  # the new photo has taken the place of the old one
 
 
 def test_cases_outlive_the_server_and_its_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
