@@ -89,7 +89,8 @@ jobs:
           docker network create desk
           # The app asks for an encrypted connection. The image brings a certificate for tests like this one.
           docker run --detach --name database --network desk --env POSTGRES_PASSWORD "$POSTGRES_IMAGE" -c ssl=on \
-            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
+            -c log_connections=on -c log_line_prefix='%h '
           timeout 60 sh -c 'until docker exec database pg_isready --host 127.0.0.1; do sleep 1; done'
           start() {
             docker run --detach --name "$1" --network desk --cpus 1 --memory 2g --memory-swap 2g \
@@ -99,25 +100,31 @@ jobs:
           python3 scripts/check_deployment.py http://127.0.0.1:8001 | tee walk.txt
           number="$(sed -n 's/^Its number is \([0-9a-f]*\)\..*/\1/p' walk.txt)"
           test -n "$number"
-          echo "Encrypted connections from the app:"
-          docker exec database psql --username postgres --no-align --tuples-only --command \
-            "SELECT ssl, version FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE client_addr IS NOT NULL" \
-            | sort --unique | tee encrypted.txt
-          grep --quiet '^t|TLS' encrypted.txt
-          if grep --quiet '^f' encrypted.txt; then echo "A connection was not encrypted."; exit 1; fi
+          echo "Connections from the app:"
+          docker logs database 2>&1 | grep 'connection authorized' | grep --invert-match '^\[local\]' \
+            | sed 's/^[^ ]* //' | sort | uniq --count | tee connections.txt
+          grep --quiet 'SSL enabled (protocol=TLS' connections.txt
+          if grep --invert-match 'SSL enabled (protocol=TLS' connections.txt; then
+            echo "A connection was not encrypted."; exit 1
+          fi
           test -z "$(docker exec before find /var/data -type f)"
           docker exec before test -s /etc/ssl/certs/ca-certificates.crt  # .env.example names it
           docker exec before sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
           docker rm --force before
           start after
           python3 scripts/check_deployment.py http://127.0.0.1:8001 "$number"
-          # An update can stop it while it reads a photo. The inspector has to get the answer all the same.
-          python3 -u scripts/check_deployment.py http://127.0.0.1:8001 > interrupted.txt 2>&1 & walk=$!
-          timeout 60 sh -c 'until grep --quiet "tag photo analyzed" interrupted.txt; do sleep 0.1; done'
+      - name: Stop the container while it reads a photo, as an update can do, and still get the answer
+        run: |
+          PARTS_DESK_OPS_TOKEN="$(openssl rand -hex 24)"
+          export PARTS_DESK_OPS_TOKEN
+          docker run --detach --name stopped --cpus 1 --memory 2g --memory-swap 2g \
+            --publish 127.0.0.1:8002:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
+          python3 -u scripts/check_deployment.py http://127.0.0.1:8002 > stopped.txt 2>&1 & walk=$!
+          timeout 90 sh -c 'until grep --quiet "tag photo analyzed" stopped.txt; do sleep 0.1; done'
           sleep 1  # by now it reads the certificate, which takes several seconds
-          docker stop -t 45 after
+          docker stop -t 45 stopped
           wait "$walk" || true  # nobody answers the request after that one
-          cat interrupted.txt
-          grep --quiet "mismatch photo analyzed" interrupted.txt
+          cat stopped.txt
+          grep --quiet "mismatch photo analyzed" stopped.txt
       - if: failure()
-        run: for name in desk database before after; do echo "== $name"; docker logs "$name" || true; done
+        run: for name in desk database before after stopped; do echo "== $name"; docker logs "$name" || true; done
