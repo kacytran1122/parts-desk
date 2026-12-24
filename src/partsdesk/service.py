@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from partsdesk.agents.examiner import Examination, Examiner
+from partsdesk.agents.examiner import Examination, Examiner, PartPhotosUnavailable
 from partsdesk.agents.finding import AgentFinding, EvidenceCrop, Subject
 from partsdesk.agents.judge import judge
 from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection,
@@ -27,10 +27,12 @@ from partsdesk.storage.evidence import EvidenceError, EvidenceStore, StoredFile
 from partsdesk.storage.repository import NotFound
 from partsdesk.vision.certificate import CertificateReading, read_certificate
 from partsdesk.vision.images import CaptureError, image_type
+from partsdesk.vision.part_photo import PartReading
 from partsdesk.vision.qr import TagReading, read_tag
 from partsdesk.workflow import Command, WorkflowError, can_capture, next_stage
 
-__all__ = ["CaptureError", "CorrectionError", "InspectionService", "NotFound", "StaleCapture", "WorkflowError"]
+__all__ = ["CaptureError", "CorrectionError", "InspectionService", "NotFound", "PartPhotosUnavailable",
+           "StaleCapture", "WorkflowError"]
 
 log = logging.getLogger("partsdesk")
 _PART = re.compile(r"[A-Z0-9-]{1,24}")
@@ -38,6 +40,9 @@ _SERIAL = re.compile(r"[A-Z0-9]{1,18}")
 MAX_CAPTURES = 40  # per inspection, so one case cannot fill the evidence storage
 CROP_NAME = "crop.png"
 SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD: "Inspector upload"}
+# "Part confirmed" would read like an approval. The inspector confirms a photo, never the part.
+CONFIRMED = {CaptureKind.TAG: "Tag", CaptureKind.CERTIFICATE: "Certificate", CaptureKind.PART: "Part photo"}
+REJECTED = {**CONFIRMED, CaptureKind.TAG: "Tag reading", CaptureKind.CERTIFICATE: "Certificate reading"}
 
 
 class CorrectionError(ValueError):
@@ -77,10 +82,15 @@ class InspectionService:
     def __init__(self, db_path: Path, evidence: EvidenceStore, rule: RuleRevision,
                  clock: Callable[[], float] = time.time,
                  tag_reader: Callable[[bytes], TagReading] = read_tag,
-                 certificate_reader: Callable[[bytes], CertificateReading] = read_certificate) -> None:
+                 certificate_reader: Callable[[bytes], CertificateReading] = read_certificate,
+                 part_reader: Callable[[bytes], PartReading] | None = None) -> None:
         initialize(db_path, rule)
         self._db, self._evidence, self._rule, self._clock = db_path, evidence, rule, clock
-        self._examiner = Examiner(tag_reader, certificate_reader)
+        self._examiner = Examiner(tag_reader, certificate_reader, part_reader)
+
+    @property
+    def reads_part_photos(self) -> bool:
+        return self._examiner.can_examine(CaptureKind.PART)
 
     # Reads -----------------------------------------------------------------
 
@@ -152,13 +162,15 @@ class InspectionService:
         with transaction(self._db) as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             candidate = self._active(db, item, capture_id)
+            if corrections and candidate.kind is CaptureKind.PART:
+                raise CorrectionError("There is nothing to correct in a part photo. Confirm it or retake it.")
             confirmed = merge_corrections(candidate.raw, corrections)
             target = next_stage(item.stage, Command.CONFIRM, candidate.kind)
             repo.update_capture(db, replace(candidate, status=CaptureStatus.CONFIRMED, confirmed=confirmed,
                                             confirmed_at=now))
             changed = [name for name in ("part", "serial")
                        if getattr(confirmed, name) != getattr(candidate.raw, name)]
-            detail = f"{candidate.kind.capitalize()} confirmed by the inspector."
+            detail = f"{CONFIRMED[candidate.kind]} confirmed by the inspector."
             if changed:
                 detail += f" Corrected: {', '.join(changed)}."
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_confirmed",
@@ -177,7 +189,7 @@ class InspectionService:
                 target = Stage.REVIEW_READY  # a replacement was rejected; the confirmed certificate stands
             repo.reject_capture(db, candidate)
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_retaken",
-                              f"{candidate.kind.capitalize()} reading rejected. Retake requested.", now,
+                              f"{REJECTED[candidate.kind]} rejected. Retake requested.", now,
                               item.stage, target)
             self._refresh(db, inspection_id, now)
             snapshot = self._snapshot(db, inspection_id)
@@ -200,7 +212,7 @@ class InspectionService:
                            review_status(findings), None, None)
         tag, certificate = partial.confirmed(CaptureKind.TAG), partial.confirmed(CaptureKind.CERTIFICATE)
         return replace(partial, issuer_draft=issuer_request_draft(certificate, rule),
-                       judgement=judge(tag, certificate, rule))
+                       judgement=judge(tag, certificate, rule, partial.confirmed(CaptureKind.PART)))
 
     def _refresh(self, db: sqlite3.Connection, inspection_id: str, now: float) -> None:
         captures = repo.list_captures(db, inspection_id)

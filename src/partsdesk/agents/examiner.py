@@ -4,10 +4,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from partsdesk.agents import issuer_agent, paper_agent
+from partsdesk.agents import issuer_agent, paper_agent, part_agent
 from partsdesk.agents.finding import AgentFinding
 from partsdesk.domain import CaptureKind, Identifiers, Visibility
 from partsdesk.vision.certificate import CertificateReading
+from partsdesk.vision.part_photo import PartReading
 from partsdesk.vision.qr import TagReading
 
 
@@ -23,13 +24,22 @@ class Examination:
     findings: tuple[AgentFinding, ...] = ()
 
 
+class PartPhotosUnavailable(Exception):
+    """This server runs without the part model; the message is safe to show the operator."""
+
+
 class Examiner:
     def __init__(self, tag_reader: Callable[[bytes], TagReading],
-                 certificate_reader: Callable[[bytes], CertificateReading]) -> None:
-        self._read_tag, self._read_certificate = tag_reader, certificate_reader
+                 certificate_reader: Callable[[bytes], CertificateReading],
+                 part_reader: Callable[[bytes], PartReading] | None = None) -> None:
+        self._read_tag, self._read_certificate, self._read_part = tag_reader, certificate_reader, part_reader
+
+    def can_examine(self, kind: CaptureKind) -> bool:
+        return kind is not CaptureKind.PART or self._read_part is not None
 
     def examine(self, kind: CaptureKind, photo: bytes) -> Examination:
-        return self._tag(photo) if kind is CaptureKind.TAG else self._certificate(photo)
+        return {CaptureKind.TAG: self._tag, CaptureKind.CERTIFICATE: self._certificate,
+                CaptureKind.PART: self._part}[kind](photo)
 
     def _tag(self, photo: bytes) -> Examination:
         tag = self._read_tag(photo)
@@ -40,3 +50,13 @@ class Examiner:
         return Examination(Identifiers(reading.part, reading.serial, reading.description), reading.reason,
                            reading.visibility, reading.observations, reading.crop_png,
                            paper_agent.report(reading) + issuer_agent.report(reading))
+
+    def _part(self, photo: bytes) -> Examination:
+        """The identifiers are those of the tag lying beside the part, when there is exactly one."""
+        if self._read_part is None:
+            raise PartPhotosUnavailable("This server has no part model, so it cannot check part photos.")
+        reading = self._read_part(photo)
+        findings, tags = part_agent.report(reading), {item.tag for item in reading.tags}
+        (tag,) = tags if len(tags) == 1 else (None,)
+        return Examination(Identifiers(tag.part, tag.serial) if tag else Identifiers(None, None), findings[0].claim,
+                           crop_png=reading.part.crop_png if reading.part else None, findings=findings)
