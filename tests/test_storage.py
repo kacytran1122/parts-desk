@@ -1,3 +1,5 @@
+import io
+import os
 import stat
 from pathlib import Path
 
@@ -36,3 +38,20 @@ def test_delete_is_idempotent(tmp_path: Path) -> None:
     store.delete(stored.ref)
     with pytest.raises(EvidenceError):
         store.read(stored.ref)
+
+
+def test_an_interrupted_write_leaves_no_partial_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = EvidenceStore(tmp_path / "evidence")
+
+    class FullDisk(io.BytesIO):
+        def write(self, _: bytes) -> int:
+            raise OSError("No space left on device")
+
+    def open_full_disk(descriptor: int, _: str) -> FullDisk:
+        os.close(descriptor)
+        return FullDisk()
+
+    monkeypatch.setattr("partsdesk.storage.evidence.os.fdopen", open_full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        store.save("abc123", "cap1", "original.png", b"photo")
+    assert not list((tmp_path / "evidence").rglob("*.png"))
