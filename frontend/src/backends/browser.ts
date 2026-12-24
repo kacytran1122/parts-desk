@@ -4,7 +4,7 @@ import { answerOf, ask, fileOf, Refused } from "./answer";
 import * as cases from "./cases";
 import type { Backend, Inspection } from "./types";
 
-const PHOTO_LIMIT_BYTES = 4 * 1024 * 1024;
+const PHOTO_LIMIT_BYTES = 12 * 1024 * 1024;
 const NOT_READABLE = 422;
 const STORAGE_OFF = "This browser is not saving cases. Allow site storage, then start a new inspection.";
 const ONLY_PAPERS = "This public demo checks only the papers. Parts Desk on your own server can also check a photo of the part.";
@@ -71,7 +71,7 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 }
 
 async function analyze(kind: cases.PaperKind, photo: Blob): Promise<cases.Reading> {
-  if (photo.size > PHOTO_LIMIT_BYTES) throw new Error("Use a photo under 4 MB.");
+  if (photo.size > PHOTO_LIMIT_BYTES) throw new Error("Use a photo under 12 MB.");
   const response = await ask(`/api/analyze/${kind}`, {
     method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo,
   });

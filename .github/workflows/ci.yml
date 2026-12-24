@@ -30,7 +30,7 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uvx ruff@0.15.2 check src tests scripts
-      - name: Compile the Azure deployment
+      - name: Compile the Azure deployments
         shell: bash  # stops when the first part of a pipe fails
         run: |
           curl --fail --silent --show-error --location --output bicep \
@@ -38,7 +38,9 @@ jobs:
           echo "34ed5bae619f0f3ed2a131ea8b297a4a7236ca848ff31118a36732b52885a01f  bicep" | sha256sum --check
           chmod +x bicep
           # Bicep only warns about a misspelled name, so anything it says counts as a failure.
-          ./bicep build deploy/azure/main.bicep --stdout 2>&1 >compiled.json | tee messages.txt
+          for file in deploy/azure/*.bicep; do
+            ./bicep build "$file" --stdout 2>&1 >compiled.json | tee --append messages.txt
+          done
           test ! -s messages.txt
 
   frontend:
@@ -57,13 +59,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-      - name: Build the pages again and compare them with the ones in the repo
-        run: |
-          npm run build
-          git status --short
-          if test -n "$(git status --short)"; then
-            echo "These pages do not match their source. Run npm run build in frontend/ and commit the result."; exit 1
-          fi
 
   test:
     runs-on: ubuntu-24.04
@@ -83,6 +78,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
       - run: uv sync --locked
+      - name: Build the pages, which the tests look at too
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run build
       - name: Start an empty Postgres for the storage tests
         run: |
           docker run --detach --name postgres --publish 127.0.0.1:5432:5432 \
@@ -181,6 +181,16 @@ jobs:
           wait "$walk" || true  # nobody answers the request after that one
           cat stopped.txt
           grep --quiet "mismatch photo analyzed" stopped.txt
+      - name: Start the same image as a public demo, and walk through it without signing in
+        run: |
+          docker run --detach --name demo --cpus 1 --memory 2g --memory-swap 2g \
+            --publish 127.0.0.1:8003:8000 --env PARTS_DESK_PUBLIC_DEMO=1 parts-desk:ci
+          python3 scripts/check_demo.py http://127.0.0.1:8003
+          echo "Now every place is taken at once, with the most expensive photos."
+          docker run --rm --network container:demo --volume "$PWD/scripts:/scripts:ro" parts-desk:ci \
+            /app/.venv/bin/python /scripts/crowd_demo.py http://127.0.0.1:8000
+          test -z "$(docker exec demo find /var/data -type f)"
+          docker exec demo sh -c 'grep -hE "^(Name|VmHWM)" /proc/[0-9]*/status'
       - name: Publish the image that has just passed
         if: github.ref == 'refs/heads/main'
         env:
@@ -201,4 +211,4 @@ jobs:
               "[settings of the package]($package), under Change visibility. This cannot be undone."
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
-        run: for name in desk database before after stopped; do echo "== $name"; docker logs "$name" || true; done
+        run: for name in desk database before after stopped demo; do echo "== $name"; docker logs "$name" || true; done

@@ -1,4 +1,4 @@
-"""The public site keeps cases in the browser, so it has its own copy of the inspection rules.
+"""The public demo keeps cases in the browser, so it has its own copy of the inspection rules.
 
 These tests replay the same inspections through both copies and compare everything the worksheet
 shows after every step: findings, review status, history, messages and the draft request.
@@ -10,13 +10,14 @@ import hashlib
 import io
 import json
 import subprocess
-import sys
 from itertools import count
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
+from partsdesk.api.demo import create_demo
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers, Visibility
 from partsdesk.report import to_json
@@ -29,7 +30,7 @@ from partsdesk.vision.qr import TagReading
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_RULES = ROOT / "frontend/src/backends/cases.ts"  # Node.js runs TypeScript as it is
 PART, SERIAL = "1856M94P01", "00482"
-# The public site has no accounts, checks no part photos and has no agents that a judge could compare.
+# The public demo has no accounts, checks no part photos and has no agents that a judge could compare.
 SERVER_ONLY = {"operator", "training_case", "part", "judge"}
 _colors = count()
 
@@ -180,22 +181,14 @@ def browser_views(node: str) -> dict[str, list[dict]]:
 
 
 @pytest.mark.parametrize("name", SCENARIOS)
-def test_public_site_reaches_the_same_result_as_the_server(name: str, tmp_path: Path,
-                                                           browser_views: dict[str, list[dict]]) -> None:
+def test_the_demo_reaches_the_same_result_as_the_server(name: str, tmp_path: Path,
+                                                        browser_views: dict[str, list[dict]]) -> None:
     server, browser = ServerReplay(tmp_path).run(SCENARIOS[name]), browser_views[name]
     assert set(server[0]) - set(browser[0]) == SERVER_ONLY
     for step, (expected, actual) in enumerate(zip(comparable(server), comparable(browser), strict=True)):
         assert actual == expected, f"after step {step}"
 
 
-PUBLIC_ANALYZER = """
-import json, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from index import analyze
-print(json.dumps([analyze(Path(sys.argv[2], f"{name}.png").read_bytes(), "tag" if name == "tag" else "certificate")
-                  for name in sys.argv[3:]]))
-"""
 TO_READINGS = """
 const { readingFrom } = await import(process.argv[1]);
 let text = ""; for await (const part of process.stdin) text += part;
@@ -203,18 +196,19 @@ console.log(JSON.stringify(JSON.parse(text).map(readingFrom)));
 """
 
 
-def test_public_analyzer_gives_the_browser_the_same_readings_as_the_server(node: str, fixture_bytes, service) -> None:
-    names = ["tag", "missing", "adversarial"]
-    fixtures = ROOT / "web/public/static/fixtures"
-    answers = run([sys.executable, "-B", "-c", PUBLIC_ANALYZER, str(ROOT / "web/api"), str(fixtures), *names])
-    readings = json.loads(run([node, "--input-type=module", "-e", TO_READINGS, str(PUBLIC_RULES)], answers))
-    for name, browser in zip(names, readings, strict=True):
-        kind = CaptureKind.TAG if name == "tag" else CaptureKind.CERTIFICATE
+def test_the_demo_gives_the_browser_the_same_readings_as_the_server(node: str, fixture_bytes, service) -> None:
+    kinds = {"tag": CaptureKind.TAG,
+             **dict.fromkeys(("missing", "adversarial", "clean", "cropped"), CaptureKind.CERTIFICATE)}
+    with TestClient(create_demo()) as visitor:
+        answers = [visitor.post(f"/api/analyze/{kind}", content=fixture_bytes(name)).json()
+                   for name, kind in kinds.items()]
+    readings = json.loads(run([node, "--input-type=module", "-e", TO_READINGS, str(PUBLIC_RULES)], json.dumps(answers)))
+    for (name, kind), browser in zip(kinds.items(), readings, strict=True):
         key = service.open_inspection("inspector").inspection.id
         if kind is CaptureKind.CERTIFICATE:
             tag = service.capture(key, CaptureKind.TAG, fixture_bytes("tag"), CaptureSource.FIXTURE)
             service.confirm(key, tag.inspection.active_capture_id)
-        server = service.capture(key, kind, fixture_bytes(name), CaptureSource.FIXTURE).pending()
+        server = service.capture(key, kind, fixture_bytes(name), CaptureSource.FIXTURE).latest_attempt(kind)
         assert (browser["part"], browser["serial"], browser["description"]) == (
             server.raw.part, server.raw.serial, server.raw.description), name
         assert browser["visibility"] == server.visibility, name

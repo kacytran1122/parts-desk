@@ -64,6 +64,11 @@ def expect(what: str, seen: object, wanted: object) -> None:
     print(f"ok  {what}")
 
 
+def failure(error: urllib.error.HTTPError) -> SystemExit:
+    path, answer = urlsplit(error.url).path, error.read(300).decode(errors="replace")
+    return SystemExit(f"FAILED {path}: HTTP {error.code} {answer}")
+
+
 def wait_until_healthy(server: Server) -> None:
     start = time.monotonic()
     while True:
@@ -149,8 +154,7 @@ def main() -> None:
             print(f"Its number is {earlier}. Add it to this command later to see whether it was kept.")
         look_again(server, earlier)
     except urllib.error.HTTPError as error:
-        path = urlsplit(error.url).path
-        raise SystemExit(f"FAILED {path}: HTTP {error.code} {error.read(300).decode(errors='replace')}") from error
+        raise failure(error) from error
 
 
 if __name__ == "__main__":

@@ -4,11 +4,11 @@
 !.env.example
 .venv
 data
-web
 tests
+frontend/dist
+frontend/node_modules
+frontend/tests
 __pycache__
 **/__pycache__
 .pytest_cache
-.vercel
-frontend
 .playwright-mcp

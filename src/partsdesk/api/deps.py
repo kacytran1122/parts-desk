@@ -21,12 +21,13 @@ ANALYSIS_LIMIT = 1  # photos analyzed at once; reading a certificate took 1.3 GB
 
 
 class SlidingWindow:
-    """Counts hits per key inside a rolling window. Empty keys are dropped."""
+    """Counts hits per key inside a rolling window."""
 
     def __init__(self, limit: int, window: float = WINDOW_SECONDS,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._limit, self._window, self._clock = limit, window, clock
         self._hits: dict[str, deque[float]] = {}
+        self._swept = clock()
 
     def _recent(self, key: str) -> deque[float]:
         now, hits = self._clock(), self._hits.get(key, deque())
@@ -38,10 +39,18 @@ class SlidingWindow:
             self._hits.pop(key, None)
         return hits
 
+    def _forget_who_left(self) -> None:
+        """At most once per window, so it costs little however many there are."""
+        now = self._clock()
+        if now - self._swept > self._window:
+            self._hits = {key: hits for key, hits in self._hits.items() if now - hits[-1] <= self._window}
+            self._swept = now
+
     def exceeded(self, key: str) -> bool:
         return len(self._recent(key)) >= self._limit
 
     def record(self, key: str) -> None:
+        self._forget_who_left()
         self._hits[key] = self._recent(key)
         self._hits[key].append(self._clock())
 

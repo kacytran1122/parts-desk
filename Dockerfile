@@ -14,6 +14,14 @@ COPY scripts/export_part_model.py scripts/export_part_model.py.lock scripts/part
 COPY src/partsdesk/vision/prompts.py src/partsdesk/vision/
 RUN uv run --locked --script scripts/export_part_model.py /build/part-model.onnx
 
+# React writes the pages, and Node.js builds them. Node.js itself stays behind in this stage.
+FROM node:22.23.2-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9 AS pages
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY frontend ./
+RUN npm run build
+
 FROM base
 LABEL org.opencontainers.image.source=https://github.com/kacytran1122/parts-desk \
       org.opencontainers.image.licenses=AGPL-3.0-only
@@ -24,6 +32,7 @@ COPY src ./src
 # Compiled now, because the app's own user cannot write here. It makes a cold start faster.
 RUN UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev
 COPY --from=part-model /build/part-model.onnx ./part-model.onnx
+COPY --from=pages /frontend/dist ./frontend/dist
 COPY deploy/start.sh /usr/local/bin/partsdesk-start
 RUN chmod 755 /usr/local/bin/partsdesk-start
 ENV PYTHONUNBUFFERED=1 PARTS_DESK_DATA_DIR=/var/data PARTS_DESK_PART_MODEL=/app/part-model.onnx PORT=8000
