@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import defaultdict
 from dataclasses import replace
 
+from partsdesk.agents.finding import Agent, AgentFinding, EvidenceCrop, Subject
 from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Check, Event, Finding,
                               Identifiers, Inspection, Result, RuleRevision, Stage, Visibility, frozen_map)
 
@@ -22,7 +24,13 @@ def _inspection(row: sqlite3.Row) -> Inspection:
                       row["updated_at"], row["active_capture_id"], row["last_seq"])
 
 
-def _capture(row: sqlite3.Row) -> Capture:
+def _agent_finding(row: sqlite3.Row) -> AgentFinding:
+    crop = EvidenceCrop(row["crop_sha256"], ref=row["crop_ref"]) if row["crop_sha256"] else None
+    return AgentFinding(Agent(row["agent"]), Subject(row["subject"]), row["claim"], row["source"], row["value"],
+                        row["confidence"], crop, tuple(json.loads(row["lines"])))
+
+
+def _capture(row: sqlite3.Row, agent_findings: tuple[AgentFinding, ...]) -> Capture:
     return Capture(
         id=row["id"], inspection_id=row["inspection_id"], kind=CaptureKind(row["kind"]),
         source=CaptureSource(row["source"]), status=CaptureStatus(row["status"]), captured_at=row["captured_at"],
@@ -31,7 +39,7 @@ def _capture(row: sqlite3.Row) -> Capture:
         confirmed_at=row["confirmed_at"], visibility=_optional(Visibility, row["visibility"]),
         reason=row["reason"], observations=tuple(json.loads(row["observations"])),
         original_sha256=row["original_sha256"], crop_sha256=row["crop_sha256"],
-        original_ref=row["original_ref"], crop_ref=row["crop_ref"],
+        original_ref=row["original_ref"], crop_ref=row["crop_ref"], agent_findings=agent_findings,
     )
 
 
@@ -84,6 +92,20 @@ def insert_capture(db: sqlite3.Connection, item: Capture) -> None:
                "crop_ref, id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (*_capture_params(item), item.id))
 
 
+def insert_agent_findings(db: sqlite3.Connection, capture_id: str, findings: tuple[AgentFinding, ...]) -> None:
+    db.executemany("INSERT INTO agent_findings(capture_id, position, agent, subject, claim, source, value, confidence, "
+                   "lines, crop_sha256, crop_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?)", [
+        (capture_id, position, item.agent, item.subject, item.claim, item.source, item.value, item.confidence,
+         json.dumps(list(item.text)), item.crop.sha256 if item.crop else None, item.crop.ref if item.crop else None)
+        for position, item in enumerate(findings)])
+
+
+def reject_capture(db: sqlite3.Connection, item: Capture) -> None:
+    """Keep the record and its hashes, but forget the crops: the caller deletes those files."""
+    update_capture(db, replace(item, status=CaptureStatus.REJECTED, crop_ref=None))
+    db.execute("UPDATE agent_findings SET crop_ref=NULL WHERE capture_id=?", (item.id,))
+
+
 def update_capture(db: sqlite3.Connection, item: Capture) -> None:
     db.execute("UPDATE captures SET inspection_id=?, kind=?, source=?, status=?, captured_at=?, raw=?, "
                "confirmed=?, confirmed_at=?, visibility=?, reason=?, observations=?, original_sha256=?, "
@@ -94,12 +116,17 @@ def get_capture(db: sqlite3.Connection, inspection_id: str, capture_id: str) -> 
     row = db.execute("SELECT * FROM captures WHERE inspection_id=? AND id=?", (inspection_id, capture_id)).fetchone()
     if row is None:
         raise NotFound("Capture was not found.")
-    return _capture(row)
+    findings = db.execute("SELECT * FROM agent_findings WHERE capture_id=? ORDER BY position", (capture_id,))
+    return _capture(row, tuple(_agent_finding(item) for item in findings))
 
 
 def list_captures(db: sqlite3.Connection, inspection_id: str) -> tuple[Capture, ...]:
+    findings: dict[str, list[AgentFinding]] = defaultdict(list)
+    for row in db.execute("SELECT f.* FROM agent_findings f JOIN captures c ON c.id=f.capture_id "
+                          "WHERE c.inspection_id=? ORDER BY f.capture_id, f.position", (inspection_id,)):
+        findings[row["capture_id"]].append(_agent_finding(row))
     rows = db.execute("SELECT * FROM captures WHERE inspection_id=? ORDER BY rowid", (inspection_id,))
-    return tuple(_capture(row) for row in rows)
+    return tuple(_capture(row, tuple(findings[row["id"]])) for row in rows)
 
 
 def get_rule(db: sqlite3.Connection, inspection_id: str) -> RuleRevision:

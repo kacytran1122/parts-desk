@@ -1,8 +1,15 @@
+import hashlib
+import sqlite3
+
 import pytest
 
+from partsdesk.agents.finding import Subject
+from partsdesk.agents.judge import Decision
 from partsdesk.domain import (CaptureKind, CaptureSource, CaptureStatus, Check, Identifiers, Result,
                               ReviewStatus, Stage)
+from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService, NotFound, StaleCapture, WorkflowError
+from partsdesk.storage.evidence import EvidenceStore
 from partsdesk.vision.images import CaptureError
 
 TAG, CERT = CaptureKind.TAG, CaptureKind.CERTIFICATE
@@ -150,3 +157,68 @@ def test_an_inspection_holds_a_limited_number_of_photos(service, fixture_bytes, 
         service.capture(key, TAG, fixture_bytes("tag"), FIX)
     with pytest.raises(WorkflowError, match="Start a new inspection"):
         service.capture(key, TAG, fixture_bytes("tag"), FIX)
+
+
+def test_agent_findings_are_kept_with_the_photo_and_its_crops(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    pending = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    assert [(finding.subject, finding.value) for finding in pending.agent_findings] == [
+        (Subject.DESCRIPTION, "BUSHING"), (Subject.PART_NUMBER, "1856M94P01"), (Subject.SERIAL_NUMBER, "00482"),
+        (Subject.ISSUER_FOOTER, "section_missing")]
+    for finding in pending.agent_findings:
+        crop = service.finding_crop(key, pending.id, finding.subject)
+        assert hashlib.sha256(crop).hexdigest() == finding.crop.sha256
+    footer = pending.agent_findings[-1]
+    assert footer.crop.ref == pending.crop_ref  # the same pixels are stored once
+
+
+def test_a_photo_that_asks_for_a_retake_keeps_the_reason_as_a_finding(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    snap = service.capture(key, CERT, fixture_bytes("cropped"), FIX)
+    (finding,) = snap.latest_attempt(CERT).agent_findings
+    assert finding.value == "retake" and finding.crop is None
+    with pytest.raises(NotFound):
+        service.finding_crop(key, snap.latest_attempt(CERT).id, finding.subject)
+
+
+@pytest.mark.parametrize("by", ["retake", "newer photo"])
+def test_rejected_readings_keep_their_findings_but_not_their_crops(service, fixture_bytes, tmp_path, by) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    first = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
+    snap = service.retake(key, first.id) if by == "retake" else service.capture(key, CERT, fixture_bytes("clean"), FIX)
+    rejected = next(capture for capture in snap.captures if capture.id == first.id)
+    assert len(rejected.agent_findings) == 4 and all(finding.crop.ref is None for finding in rejected.agent_findings)
+    assert [path.name for path in (tmp_path / "evidence").rglob(f"{first.id}-*")] == [f"{first.id}-original.png"]
+
+
+def test_a_failed_finding_crop_save_leaves_no_files_behind(service, fixture_bytes, tmp_path, monkeypatch) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    before = sorted((tmp_path / "evidence").rglob("*.*"))
+    save = service._evidence.save
+
+    def full_disk(inspection_id: str, capture_id: str, name: str, data: bytes):
+        if name == "serial_number.png":
+            raise OSError("No space left on device")
+        return save(inspection_id, capture_id, name, data)
+
+    monkeypatch.setattr(service._evidence, "save", full_disk)
+    with pytest.raises(OSError):
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
+    assert sorted((tmp_path / "evidence").rglob("*.*")) == before
+
+
+def test_the_judge_speaks_once_both_papers_are_confirmed(service, fixture_bytes) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    pending = service.capture(key, CERT, fixture_bytes("mismatch"), FIX)
+    assert pending.judgement is None
+    snap = service.confirm(key, pending.inspection.active_capture_id)
+    assert snap.judgement.decision is Decision.HUMAN_REVIEW
+    assert [point.subject for point in snap.judgement.disagreements] == [Subject.SERIAL_NUMBER]
+
+
+def test_a_database_from_before_the_agents_still_opens(service, fixture_bytes, tmp_path) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    with sqlite3.connect(tmp_path / "parts-desk.sqlite3") as db:
+        db.execute("DROP TABLE agent_findings")
+    reopened = InspectionService(tmp_path / "parts-desk.sqlite3", EvidenceStore(tmp_path / "evidence"), GE_FOOTER_RULE)
+    assert reopened.snapshot(key).confirmed(TAG).agent_findings == ()

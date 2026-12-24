@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -148,3 +149,26 @@ def test_index_has_security_headers(tmp_path: Path) -> None:
         assert page.status_code == 200 and "Parts Desk" in page.text
         assert "default-src 'self'" in page.headers["content-security-policy"]
         assert page.headers["x-frame-options"] == "DENY"
+
+
+def test_agent_findings_and_the_judge_are_in_the_worksheet_and_the_report(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path)
+    with client:
+        key = start_with_confirmed_tag(client)
+        pending = post(client, f"/api/inspections/{key}/fixtures", {"variant": "mismatch"}).json()
+        assert pending["judge"] is None
+        serial = next(item for item in pending["pending"]["agent_findings"] if item["subject"] == "serial_number")
+        assert (serial["agent"], serial["value"], serial["source"]) == ("paper_agent", "00428", "RapidOCR")
+        capture = f"/api/inspections/{key}/captures/{pending['pending']['id']}"
+        crop = client.get(f"{capture}/findings/serial_number", headers=AUTH)
+        assert crop.headers["content-type"] == "image/png" and crop.headers["cache-control"] == "no-store"
+        assert hashlib.sha256(crop.content).hexdigest() == serial["crop_sha256"] and serial["has_crop"]
+        assert client.get(f"{capture}/findings/serial_number").status_code == 401
+        assert client.get(f"{capture}/findings/anything", headers=AUTH).status_code == 422
+
+        post(client, f"{capture}/confirm")
+        report = client.get(f"/api/inspections/{key}/report", headers=AUTH).json()
+        assert report["judge"]["decision"] == "human_review" and "inspector" in report["judge"]["summary"]
+        assert report["judge"]["disagreements"][0] == {
+            "subject": "serial_number", "statement": "The part tag and the certificate give different serial numbers.",
+            "sides": [{"who": "Part tag", "value": "00482"}, {"who": "Certificate", "value": "00428"}]}

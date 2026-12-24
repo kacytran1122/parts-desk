@@ -10,10 +10,13 @@ import re
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from partsdesk.agents.examiner import Examination, Examiner
+from partsdesk.agents.finding import AgentFinding, EvidenceCrop, Subject
+from partsdesk.agents.judge import judge
 from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection,
                               RuleRevision, Stage, Visibility)
 from partsdesk.report import Snapshot
@@ -33,6 +36,7 @@ log = logging.getLogger("partsdesk")
 _PART = re.compile(r"[A-Z0-9-]{1,24}")
 _SERIAL = re.compile(r"[A-Z0-9]{1,18}")
 MAX_CAPTURES = 40  # per inspection, so one case cannot fill the evidence storage
+CROP_NAME = "crop.png"
 SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD: "Inspector upload"}
 
 
@@ -45,12 +49,13 @@ class StaleCapture(Exception):
 
 
 @dataclass(frozen=True)
-class _Analysis:
-    identifiers: Identifiers
-    visibility: Visibility | None
-    reason: str
-    observations: tuple[str, ...]
-    crop_png: bytes | None
+class _Evidence:
+    """One photo's files after they were saved, and the findings that now refer to them."""
+
+    original: StoredFile
+    crop: StoredFile | None
+    findings: tuple[AgentFinding, ...]
+    refs: frozenset[str]
 
 
 def _normalize(value: str, pattern: re.Pattern[str]) -> str:
@@ -75,7 +80,7 @@ class InspectionService:
                  certificate_reader: Callable[[bytes], CertificateReading] = read_certificate) -> None:
         initialize(db_path, rule)
         self._db, self._evidence, self._rule, self._clock = db_path, evidence, rule, clock
-        self._read_tag, self._read_certificate = tag_reader, certificate_reader
+        self._examiner = Examiner(tag_reader, certificate_reader)
 
     # Reads -----------------------------------------------------------------
 
@@ -91,13 +96,13 @@ class InspectionService:
     def evidence(self, inspection_id: str, capture_id: str, view: str) -> bytes:
         with transaction(self._db) as db:
             item = repo.get_capture(db, inspection_id, capture_id)
-        ref = item.original_ref if view == "original" else item.crop_ref
-        if ref is None:
-            raise NotFound("Evidence was not retained for this capture.")
-        try:
-            return self._evidence.read(ref)
-        except EvidenceError as error:
-            raise NotFound("Evidence file is not available.") from error
+        return self._read(item.original_ref if view == "original" else item.crop_ref)
+
+    def finding_crop(self, inspection_id: str, capture_id: str, subject: Subject) -> bytes:
+        with transaction(self._db) as db:
+            item = repo.get_capture(db, inspection_id, capture_id)
+        return self._read(next((finding.crop.ref for finding in item.agent_findings
+                                if finding.subject is subject and finding.crop), None))
 
     # Inspection lifecycle --------------------------------------------------
 
@@ -127,18 +132,18 @@ class InspectionService:
             if len(repo.list_captures(db, inspection_id)) >= MAX_CAPTURES:
                 raise WorkflowError(f"This inspection already holds {MAX_CAPTURES} photos. Start a new inspection.")
         try:
-            analysis = self._analyze(kind, data)
+            examination = self._examiner.examine(kind, data)
         except CaptureError as error:
             self.note(inspection_id, "capture_unreadable", f"{SOURCE_LABELS[source]}: {error}")
             raise
         capture_id = uuid.uuid4().hex[:16]
-        stored = self._store(inspection_id, capture_id, data, analysis.crop_png)
+        stored = self._store(inspection_id, capture_id, data, examination)
         try:
             with transaction(self._db) as db:
-                snapshot, discard = self._record(db, inspection_id, kind, source, capture_id, analysis, stored)
+                snapshot, discard = self._record(db, inspection_id, kind, source, capture_id, examination, stored)
         except BaseException:
-            for item in stored:
-                self._evidence.delete(item.ref)
+            for ref in stored.refs:
+                self._evidence.delete(ref)
             raise
         self._discard(discard)
         return snapshot
@@ -170,13 +175,13 @@ class InspectionService:
                            for c in repo.list_captures(db, inspection_id))
             if candidate.kind is CaptureKind.CERTIFICATE and reviewed:
                 target = Stage.REVIEW_READY  # a replacement was rejected; the confirmed certificate stands
-            repo.update_capture(db, replace(candidate, status=CaptureStatus.REJECTED, crop_ref=None))
+            repo.reject_capture(db, candidate)
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_retaken",
                               f"{candidate.kind.capitalize()} reading rejected. Retake requested.", now,
                               item.stage, target)
             self._refresh(db, inspection_id, now)
             snapshot = self._snapshot(db, inspection_id)
-        self._discard((candidate.crop_ref,))
+        self._discard(candidate.crop_refs)
         return snapshot
 
     # Notes (never change the inspection stage) -----------------------------
@@ -192,8 +197,10 @@ class InspectionService:
         rule, captures = repo.get_rule(db, inspection_id), repo.list_captures(db, inspection_id)
         findings = repo.list_findings(db, inspection_id)
         partial = Snapshot(item, rule, captures, findings, repo.list_events(db, inspection_id),
-                           review_status(findings), None)
-        return replace(partial, issuer_draft=issuer_request_draft(partial.confirmed(CaptureKind.CERTIFICATE), rule))
+                           review_status(findings), None, None)
+        tag, certificate = partial.confirmed(CaptureKind.TAG), partial.confirmed(CaptureKind.CERTIFICATE)
+        return replace(partial, issuer_draft=issuer_request_draft(certificate, rule),
+                       judgement=judge(tag, certificate, rule))
 
     def _refresh(self, db: sqlite3.Connection, inspection_id: str, now: float) -> None:
         captures = repo.list_captures(db, inspection_id)
@@ -223,60 +230,66 @@ class InspectionService:
             raise StaleCapture("That capture was already resolved.")
         return candidate
 
-    def _analyze(self, kind: CaptureKind, data: bytes) -> _Analysis:
-        if kind is CaptureKind.TAG:
-            tag = self._read_tag(data)
-            return _Analysis(Identifiers(tag.part, tag.serial), None, "Training QR decoded.", (), None)
-        cert = self._read_certificate(data)
-        return _Analysis(Identifiers(cert.part, cert.serial, cert.description), cert.visibility, cert.reason,
-                         cert.observations, cert.crop_png)
-
-    def _store(self, inspection_id: str, capture_id: str, data: bytes,
-               crop_png: bytes | None) -> tuple[StoredFile, ...]:
-        original = self._evidence.save(inspection_id, capture_id, f"original.{image_type(data)}", data)
-        if crop_png is None:
-            return (original,)
+    def _read(self, ref: str | None) -> bytes:
+        if ref is None:
+            raise NotFound("Evidence was not retained for this capture.")
         try:
-            return original, self._evidence.save(inspection_id, capture_id, "crop.png", crop_png)
-        except BaseException:
-            self._evidence.delete(original.ref)
-            raise
+            return self._evidence.read(ref)
+        except EvidenceError as error:
+            raise NotFound("Evidence file is not available.") from error
+
+    def _store(self, inspection_id: str, capture_id: str, data: bytes, examination: Examination) -> _Evidence:
+        original, main = f"original.{image_type(data)}", examination.crop_png
+
+        def name(finding: AgentFinding) -> str:  # a finding that shows the photo's main crop shares its file
+            return CROP_NAME if finding.crop.png == main else f"{finding.subject}.png"
+
+        crops = {name(finding): finding.crop.png for finding in examination.findings if finding.crop}
+        stored = self._evidence.save_all(inspection_id, capture_id, {
+            original: data, **({CROP_NAME: main} if main else {}), **crops})
+
+        def filed(finding: AgentFinding) -> AgentFinding:
+            if finding.crop is None:
+                return finding
+            return replace(finding, crop=EvidenceCrop(finding.crop.sha256, ref=stored[name(finding)].ref))
+
+        return _Evidence(stored[original], stored.get(CROP_NAME), tuple(map(filed, examination.findings)),
+                         frozenset(item.ref for item in stored.values()))
 
     def _record(self, db: sqlite3.Connection, inspection_id: str, kind: CaptureKind, source: CaptureSource,
-                capture_id: str, analysis: _Analysis,
-                stored: tuple[StoredFile, ...]) -> tuple[Snapshot, tuple[str | None, ...]]:
+                capture_id: str, examination: Examination,
+                stored: _Evidence) -> tuple[Snapshot, frozenset[str]]:
         now, item = self._clock(), repo.get_inspection(db, inspection_id)
         self._require_capture(item, kind)
-        usable = analysis.visibility is not Visibility.RETAKE
-        crop = stored[1] if len(stored) > 1 else None
+        usable, crop = examination.visibility is not Visibility.RETAKE, stored.crop
         repo.insert_capture(db, Capture(
             capture_id, inspection_id, kind, source, CaptureStatus.PENDING if usable else CaptureStatus.UNUSABLE,
-            now, analysis.identifiers, None, None, analysis.visibility, analysis.reason, analysis.observations,
-            stored[0].sha256, crop.sha256 if crop else None, stored[0].ref, crop.ref if crop else None))
-        label, discard = SOURCE_LABELS[source], ()
+            now, examination.identifiers, None, None, examination.visibility, examination.reason,
+            examination.observations, stored.original.sha256, crop.sha256 if crop else None, stored.original.ref,
+            crop.ref if crop else None))
+        repo.insert_agent_findings(db, capture_id, stored.findings)
+        label, discard = SOURCE_LABELS[source], frozenset()
         if not usable:
-            repo.append_event(db, item, "capture_unusable", f"{label}: {analysis.reason}", now)
+            repo.append_event(db, item, "capture_unusable", f"{label}: {examination.reason}", now)
         else:
             if item.active_capture_id:
                 previous = repo.get_capture(db, inspection_id, item.active_capture_id)
-                repo.update_capture(db, replace(previous, status=CaptureStatus.REJECTED, crop_ref=None))
+                repo.reject_capture(db, previous)
                 item = repo.append_event(db, item, "capture_superseded",
                                          "A newer capture replaced the unconfirmed candidate.", now)
-                discard = (previous.crop_ref,)
+                discard = previous.crop_refs
             target = next_stage(item.stage, Command.CAPTURE, kind)
-            ids = analysis.identifiers
+            ids = examination.identifiers
             detail = (f"{label}: tag reads part {ids.part}, serial {ids.serial}. Awaiting confirmation."
-                      if kind is CaptureKind.TAG else f"{label}: {analysis.reason} Awaiting confirmation.")
+                      if kind is CaptureKind.TAG else f"{label}: {examination.reason} Awaiting confirmation.")
             repo.append_event(db, replace(item, stage=target, active_capture_id=capture_id), "capture_recorded",
                               detail, now, item.stage, target)
         self._refresh(db, inspection_id, now)
         return self._snapshot(db, inspection_id), discard
 
-    def _discard(self, refs: tuple[str | None, ...]) -> None:
+    def _discard(self, refs: Iterable[str]) -> None:
         """Delete rejected crops after commit. A failure here must not undo a committed change."""
         for ref in refs:
-            if not ref:
-                continue
             try:
                 self._evidence.delete(ref)
             except OSError as error:
