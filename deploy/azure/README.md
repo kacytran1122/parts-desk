@@ -1,8 +1,8 @@
 # Parts Desk on Azure Container Apps
 
-[main.bicep](main.bicep) describes one small server: 1 CPU, 2 GB of memory, never more than one copy. It stops about
-five minutes after the last request and starts again on the next visit, which then takes longer than usual. Azure throws
-the disk of a container away every time it stops, so inspections and photos are kept in a Postgres database.
+[main.bicep](main.bicep) describes one small server with 1 CPU and 2 GB of memory. It stops about five minutes after
+the last request and starts again on the next visit, which then takes longer than usual. Azure throws the disk of a
+container away every time it stops, so inspections and photos are kept in a Postgres database.
 
 You need an Azure account and a database. You do not have to install anything: every command below also works in the
 browser, in [Azure Cloud Shell](https://shell.azure.com) (choose Bash).
@@ -29,12 +29,18 @@ you restore the project by hand.
 GitHub checks every push to `main` and then publishes the image that passed. Open the
 [latest run](https://github.com/kacytran1122/parts-desk/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) and
 copy the name of the image from its summary. The name ends with `@sha256:` and 64 characters, so you get exactly the
-image that was checked.
+image that was checked. If the summary says that the image cannot be downloaded, follow what it says first.
+
+Make an operator token. Inspectors sign in with it, so keep it in a password manager:
+
+```bash
+openssl rand -hex 24
+```
+
+Then create the server:
 
 ```bash
 git clone https://github.com/kacytran1122/parts-desk.git && cd parts-desk
-openssl rand -hex 24      # the operator token: inspectors sign in with it, so keep it in a password manager
-
 az provider register --namespace Microsoft.App --wait
 az group create --name parts-desk --location eastus
 az deployment group create --resource-group parts-desk --template-file deploy/azure/main.bicep \
@@ -51,10 +57,15 @@ the QR code on your printed tags without its white border, and add the width in 
 
 ## 3. Check it
 
-This walks one training inspection through your server and checks every answer:
+Run this command, paste the operator token and press Enter. Nothing appears while you paste:
 
 ```bash
-read -rs PARTS_DESK_OPS_TOKEN && export PARTS_DESK_OPS_TOKEN      # paste the operator token, then press Enter
+read -rs PARTS_DESK_OPS_TOKEN && export PARTS_DESK_OPS_TOKEN
+```
+
+This then walks one training inspection through your server and checks every answer:
+
+```bash
 python3 scripts/check_deployment.py https://ADDRESS_OF_YOUR_SERVER
 ```
 
@@ -65,9 +76,14 @@ the same command with the number added. It then checks that the inspection and i
 
 | What | How |
 | --- | --- |
-| Update the server, or change the token or the database | Run `git pull`, then the last command of step 2 again. It asks for the token and the address again and starts a new server with them. The old token stops working. |
+| Update the server | Run `git pull`, then the last command of step 2 again with the name of the newest image. |
+| Change the token or the database | Run the last command of step 2 again and enter the new one. |
 | Watch the log | `az containerapp logs show --name parts-desk --resource-group parts-desk --follow` (nothing is stored) |
 | Remove the server | `az group delete --name parts-desk` (this does not touch the database) |
+
+The command of step 2 always asks for both the token and the address, and it forgets `qrWidthMm` unless you add it
+again. The old server keeps running, with the old token, until the new one is ready, and it stays if the new one does
+not start. So check the server again as in step 3. When that works with a new token, the old one is no longer valid.
 
 ## What it costs
 
@@ -90,8 +106,19 @@ This removes every inspection that was not changed in the last 90 days, with its
 way back**, so first export the reports that you want to keep. Run it in the SQL editor of your database host:
 
 ```sql
+BEGIN READ WRITE;
 DELETE FROM parts_desk.inspections WHERE updated_at < extract(epoch FROM now() - interval '90 days');
+COMMIT;
 ```
+
+Then run this by itself. New photos can now use the space, although your host may go on showing the same size:
+
+```sql
+VACUUM parts_desk.evidence;
+```
+
+If Supabase still takes no changes after that, follow
+[its own guide](https://supabase.com/docs/guides/platform/database-size#read-only-mode).
 
 ## When it does not start
 
