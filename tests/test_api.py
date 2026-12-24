@@ -112,6 +112,22 @@ def test_conflicts_and_validation_errors(tmp_path: Path) -> None:
         assert upload.status_code == 422
 
 
+def test_refused_requests_never_repeat_submitted_text(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path)
+    with client:
+        key = post(client, "/api/inspections").json()["id"]
+        photo = ("tag.png", (FIXTURES / "tag.png").read_bytes(), "image/png")
+        answers = [
+            client.post(f"/api/inspections/{key}/uploads/tag", headers=AUTH,
+                        files={"photo": photo, "camera": ("<img src=x>APPROVED.json", b"APPROVED", "text/plain")}),
+            client.post(f"/api/inspections/{key}/uploads/tag", headers=AUTH, data={"photo": "APPROVED"}),
+            post(client, f"/api/inspections/{key}/fixtures", {"variant": "APPROVED", "<b>APPROVED</b>": 1}),
+            client.get("/api/inspections/APPROVED", headers=AUTH)]
+    for answer in answers:
+        assert answer.status_code == 422 and "APPROVED" not in answer.text and answer.json()["detail"]
+    assert "camera" in answers[0].text and "variant" in answers[2].text  # but the field is named
+
+
 def test_upload_events_and_close(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     with client:
