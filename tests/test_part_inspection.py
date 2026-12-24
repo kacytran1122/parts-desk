@@ -35,14 +35,11 @@ BUSHING = seen("metal cylinder", scene().camera.project(scene().bushing.rims()),
 
 
 @pytest.fixture
-def desk(tmp_path: Path, clock, fixture_bytes, monkeypatch) -> Callable[..., tuple[InspectionService, str]]:
+def desk(tmp_path: Path, clock, fixture_bytes) -> Callable[..., tuple[InspectionService, str]]:
     """A service whose part model sees the given objects, and an inspection with both papers confirmed."""
-    from conftest import read_certificate_once
-
     def ready(*objects: SeenByModel) -> tuple[InspectionService, str]:
         service = InspectionService(tmp_path / "desk.sqlite3", EvidenceStore(tmp_path / "evidence"), GE_FOOTER_RULE,
-                                    clock, certificate_reader=read_certificate_once,
-                                    part_reader=PartPhotoReader(PartDetector(FakeSession(*objects))))
+                                    clock, part_reader=PartPhotoReader(PartDetector(FakeSession(*objects))))
         key = service.open_inspection("inspector").inspection.id
         for kind, name in ((TAG, "tag"), (CERT, "missing")):
             photo = service.capture(key, kind, fixture_bytes(name), FIX)
