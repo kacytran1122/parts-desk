@@ -71,8 +71,16 @@ def _corrections(paper: str, capture: Capture) -> list[Point]:
 
 
 def _unread(paper: str, capture: Capture) -> list[Point]:
-    return [Point(subject, f"The {words} on the {paper} could not be read.")
-            for subject, name, words in IDENTIFIERS if not getattr(capture.effective, name)]
+    """A value that was only typed by the inspector is not a second source that agrees."""
+    points = []
+    for subject, name, words in IDENTIFIERS:
+        read, typed = getattr(capture.raw, name), getattr(capture.effective, name)
+        if not typed:
+            points.append(Point(subject, f"The {words} on the {paper} could not be read."))
+        elif not read:
+            points.append(Point(subject, f"The {words} on the {paper} could not be read, so the inspector typed it.",
+                                (Side("Inspector", typed),)))
+    return points
 
 
 def _footer(certificate: Capture, rule: RuleRevision) -> tuple[list[Point], list[Point]]:
@@ -99,6 +107,9 @@ def _part_photo(tag: Capture, certificate: Capture, photo: Capture | None) -> tu
                                                     "is the right one."))
     if found[Subject.DATA_PLATE].value:
         questions.append(Point(Subject.DATA_PLATE, "A data plate was found but not read. Compare it with the papers."))
+    if Subject.UNREAD_CODES in found:
+        questions.append(Point(Subject.UNREAD_CODES, "The part photo shows a code that could not be read. Check that "
+                                                     "it is not another tag."))
     tags = found[Subject.PART_TAG]
     if tags.text:
         return [Point(Subject.PART_TAG, "The part photo shows tags for different parts.",

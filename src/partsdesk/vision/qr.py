@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 
-from partsdesk.vision.images import CaptureError, decode_image
+from partsdesk.vision.images import CaptureError, decode_image, resized
 from partsdesk.vision.template import QR_PAYLOAD, TAG_PAGE, TAG_QR, Box
 
 MAX_DECODE_EDGE = 1800
@@ -19,7 +20,7 @@ MAX_LEAN, MAX_UNEVENNESS = 0.4, 2.5
 Point = tuple[float, float]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class TagReading:
     part: str
     serial: str
@@ -37,6 +38,11 @@ class LocatedTag:
         """The four corners of the whole printed tag."""
         place = cv2.getPerspectiveTransform(_rectangle(TAG_QR), np.float32(self.corners))
         return _points(cv2.perspectiveTransform(_rectangle((0, 0, *TAG_PAGE))[None], place)[0])
+
+
+class CodesInPhoto(NamedTuple):
+    tags: tuple[LocatedTag, ...]
+    unread: tuple[tuple[Point, ...], ...]  # corners of codes that were seen but could not be read
 
 
 def _rectangle(box: Box) -> np.ndarray:
@@ -74,14 +80,11 @@ def _side_view_detector() -> cv2.QRCodeDetectorAruco:
     return cv2.QRCodeDetectorAruco(settings)
 
 
-def find_tags(photo: np.ndarray) -> tuple[LocatedTag, ...]:
-    """Every readable training tag in a photo of something else. Codes with any other text are ignored."""
+def find_tags(photo: np.ndarray) -> CodesInPhoto:
+    """Every training tag in a photo of something else. Codes with any other text are ignored."""
     scale = SEARCH_EDGE / max(photo.shape[:2])
-    method = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
-    found, texts, corners, _ = _side_view_detector().detectAndDecodeMulti(
-        cv2.resize(photo, None, fx=scale, fy=scale, interpolation=method))
-    if not found:
-        return ()
-    matches = [(re.fullmatch(QR_PAYLOAD, text), points) for text, points in zip(texts, corners, strict=True)]
-    return tuple(LocatedTag(TagReading(match[1], match[2]), _points(points / scale))
-                 for match, points in matches if match)
+    found, texts, corners, _ = _side_view_detector().detectAndDecodeMulti(resized(photo, scale))
+    codes = [(text, _points(points / scale)) for text, points in zip(texts, corners, strict=True)] if found else []
+    matches = [(re.fullmatch(QR_PAYLOAD, text), points) for text, points in codes]
+    return CodesInPhoto(tuple(LocatedTag(TagReading(match[1], match[2]), points) for match, points in matches if match),
+                        tuple(points for text, points in codes if not text))

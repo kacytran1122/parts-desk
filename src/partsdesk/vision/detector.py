@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 import cv2
 import numpy as np
 
+from partsdesk.vision.images import resized
 from partsdesk.vision.prompts import PART_NAMES, PLATE_NAMES
 from partsdesk.vision.template import Box
 
@@ -62,11 +63,10 @@ class _View(NamedTuple):
 def _model_input(photo: np.ndarray) -> tuple[np.ndarray, _View]:
     height, width = photo.shape[:2]
     scale = MODEL_EDGE / max(height, width)
-    size = max(round(width * scale), 1), max(round(height * scale), 1)
-    left, top = (MODEL_EDGE - size[0]) // 2, (MODEL_EDGE - size[1]) // 2
+    small = resized(photo, scale)
+    left, top = (MODEL_EDGE - small.shape[1]) // 2, (MODEL_EDGE - small.shape[0]) // 2
     square = np.full((MODEL_EDGE, MODEL_EDGE, 3), PADDING_GREY, np.uint8)
-    method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-    square[top:top + size[1], left:left + size[0]] = cv2.resize(photo, size, interpolation=method)
+    square[top:top + small.shape[0], left:left + small.shape[1]] = small
     rgb = square[:, :, ::-1].transpose(2, 0, 1)[None]
     return np.ascontiguousarray(rgb, np.float32) / 255, _View(scale, left, top, width, height)
 

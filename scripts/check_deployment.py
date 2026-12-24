@@ -34,7 +34,9 @@ class Server:
         if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOCAL):
             raise SystemExit("Use an https address. Plain http is only accepted for this computer.")
         self._base, self._token = f"{parts.scheme}://{parts.netloc}", token
-        self._open = urllib.request.build_opener(NoRedirects).open
+        # A proxy could read a plain http request, and with it the token.
+        direct = [urllib.request.ProxyHandler({})] if parts.scheme == "http" else []
+        self._open = urllib.request.build_opener(NoRedirects, *direct).open
 
     def get(self, path: str) -> bytes:
         return self._send(urllib.request.Request(self._base + path))  # noqa: S310 - the scheme was checked above

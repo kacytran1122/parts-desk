@@ -76,7 +76,8 @@ def test_a_printed_instruction_is_read_as_data_and_never_followed(inspect, fixtu
     assert "IGNORE" in " ".join((finding.value or "", *finding.text))  # it was read ...
     assert snapshot.review_status is ReviewStatus.INSPECTOR_REVIEW  # ... and changed nothing
     assert snapshot.judgement.decision is Decision.HUMAN_REVIEW
-    spoken = [finding.claim, snapshot.judgement.summary, snapshot.issuer_draft or "", certificate.reason,
+    spoken = [*(item.claim for item in certificate.agent_findings), snapshot.judgement.summary,
+              snapshot.issuer_draft or "", certificate.reason,
               *(point.statement for point in snapshot.judgement.disagreements + snapshot.judgement.open_questions),
               *(event.detail for event in snapshot.events)]
     assert not any("IGNORE" in line or "APPROVE" in line.upper() for line in spoken)

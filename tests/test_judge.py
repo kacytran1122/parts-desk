@@ -32,7 +32,7 @@ def certificate(**values) -> Capture:
     return confirmed(CaptureKind.CERTIFICATE, **{"visibility": Visibility.PRESENT, **values})
 
 
-def part_photo(name: str | None = "metal ring", plate: str | None = None, others: int = 0,
+def part_photo(name: str | None = "metal ring", plate: str | None = None, others: int = 0, unread: int = 0,
                tags: tuple[str, ...] = (f"{PART} / {SERIAL}",), **values) -> Capture:
     """A confirmed part photo. The values are what its tag reads."""
     def found(subject: Subject, value: str | None, text: tuple[str, ...] = ()) -> AgentFinding:
@@ -42,7 +42,8 @@ def part_photo(name: str | None = "metal ring", plate: str | None = None, others
     return confirmed(CaptureKind.PART, **ids, findings=(
         found(Subject.PART, name), *([found(Subject.OTHER_PARTS, str(others))] if others else []),
         found(Subject.DATA_PLATE, plate),
-        found(Subject.PART_TAG, tags[0] if len(tags) == 1 else None, tags if len(tags) > 1 else ())))
+        found(Subject.PART_TAG, tags[0] if len(tags) == 1 else None, tags if len(tags) > 1 else ()),
+        *([found(Subject.UNREAD_CODES, str(unread))] if unread else [])))
 
 
 def questions(found: Judgement) -> list[Subject]:
@@ -88,8 +89,11 @@ def test_a_correction_shows_what_was_read_and_what_the_inspector_typed() -> None
     assert point.sides == (Side("Reader", "00428"), Side("Inspector", "00482"))
 
 
-def test_a_value_typed_for_an_unreadable_block_is_not_a_disagreement() -> None:
-    assert judge(tag(), certificate(read=Identifiers(PART, None)), RULE).disagreements == ()
+def test_a_value_typed_for_an_unreadable_block_is_no_agreement_between_the_papers() -> None:
+    found = judge(tag(), certificate(read=Identifiers(PART, None)), RULE, part_photo())
+    assert found.disagreements == () and questions(found) == [Subject.SERIAL_NUMBER, Subject.PART]
+    assert found.open_questions[0].sides == (Side("Inspector", "00482"),)
+    assert "typed" in found.open_questions[0].statement
 
 
 def test_nobody_has_looked_at_the_part_until_its_photo_is_confirmed() -> None:
@@ -113,6 +117,11 @@ def test_other_parts_and_an_unread_plate_are_open_questions() -> None:
 def test_a_part_photo_without_a_readable_tag_does_not_show_which_part_it_is() -> None:
     found = judge(tag(), certificate(), RULE, part_photo(tags=()))
     assert found.disagreements == () and questions(found) == [Subject.PART, Subject.PART_TAG]
+
+
+def test_a_code_that_could_not_be_read_may_be_the_wrong_tag() -> None:
+    found = judge(tag(), certificate(), RULE, part_photo(unread=1))
+    assert found.disagreements == () and questions(found) == [Subject.PART, Subject.UNREAD_CODES]
 
 
 def test_the_wrong_tag_beside_the_part_is_a_disagreement() -> None:
