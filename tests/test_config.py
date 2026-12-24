@@ -47,6 +47,42 @@ def test_an_impossible_width_is_reported_without_its_value(width: str) -> None:
         "PARTS_DESK_QR_WIDTH_MM must be a number of millimetres from 5 to 500.",)
 
 
+@pytest.fixture
+def with_boxer(tmp_path: Path) -> dict[str, str]:
+    """Settings for a Boxer that is there."""
+    for name in ("run_boxer.py", "python", "model.onnx"):
+        (tmp_path / name).write_text("")
+    (tmp_path / "python").chmod(0o700)
+    return {"PARTS_DESK_SIZE_METHOD": "boxer", "PARTS_DESK_BOXER_DIR": str(tmp_path), "PARTS_DESK_QR_WIDTH_MM": "35",
+            "PARTS_DESK_BOXER_PYTHON": str(tmp_path / "python"), "PARTS_DESK_PART_MODEL": str(tmp_path / "model.onnx")}
+
+
+def test_boxer_is_only_needed_when_it_is_chosen(tmp_path: Path, with_boxer: dict[str, str]) -> None:
+    assert Settings.from_env(with_boxer).problems() == ()
+    lost = {"PARTS_DESK_BOXER_DIR": str(tmp_path / "gone"), "PARTS_DESK_BOXER_PYTHON": str(tmp_path / "gone/python")}
+    assert Settings.from_env({**with_boxer, **lost, "PARTS_DESK_SIZE_METHOD": "qr"}).problems() == ()
+    for paths in (lost, dict.fromkeys(lost, "")):
+        assert Settings.from_env({**with_boxer, **paths}).problems() == (
+            "PARTS_DESK_BOXER_DIR does not point to a folder with run_boxer.py.",
+            "PARTS_DESK_BOXER_PYTHON does not point to a program.")
+
+
+def test_a_python_that_cannot_be_started_is_reported(tmp_path: Path, with_boxer: dict[str, str]) -> None:
+    (tmp_path / "python").chmod(0o600)
+    assert Settings.from_env(with_boxer).problems() == ("PARTS_DESK_BOXER_PYTHON does not point to a program.",)
+
+
+@pytest.mark.parametrize("missing", ["PARTS_DESK_QR_WIDTH_MM", "PARTS_DESK_PART_MODEL"])
+def test_a_boxer_that_could_never_measure_is_reported(with_boxer: dict[str, str], missing: str) -> None:
+    assert Settings.from_env({**with_boxer, missing: ""}).problems() == (
+        "PARTS_DESK_SIZE_METHOD=boxer also needs PARTS_DESK_PART_MODEL and PARTS_DESK_QR_WIDTH_MM.",)
+
+
+def test_an_unknown_size_method_is_reported_without_its_value() -> None:
+    assert Settings.from_env({"PARTS_DESK_SIZE_METHOD": "guess"}).problems() == (
+        "PARTS_DESK_SIZE_METHOD must be qr or boxer.",)
+
+
 def test_the_example_file_lists_every_setting() -> None:
     root = Path(__file__).resolve().parents[1]
     used = set(re.findall(r"PARTS_DESK_[A-Z_]+", (root / "src/partsdesk/config.py").read_text()))

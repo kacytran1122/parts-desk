@@ -1,10 +1,12 @@
-"""Chooses how parts are measured."""
+"""Chooses how parts are measured. Only the QR ruler is built in. Boxer is a separate program."""
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
 
+from partsdesk.config import Settings, SizeMethod
 from partsdesk.geometry.base import PartView, SizeEstimate, SizeEstimator, SizeUnavailable
+from partsdesk.geometry.boxer_estimator import BoxerEstimator
 from partsdesk.geometry.qr_scale_estimator import QrScaleEstimator
 
 UNEXPECTED = "The size could not be worked out from this photo."
@@ -38,5 +40,8 @@ class FirstSize:
         raise SizeUnavailable(" ".join(dict.fromkeys(reasons.values())))
 
 
-def size_estimator() -> SizeEstimator:
-    return FirstSize((QrScaleEstimator(),))
+def size_estimator(settings: Settings) -> SizeEstimator:
+    ruler = QrScaleEstimator()
+    if settings.size_method != SizeMethod.BOXER or settings.boxer_dir is None or settings.boxer_python is None:
+        return FirstSize((ruler,))
+    return FirstSize((BoxerEstimator(settings.boxer_dir, settings.boxer_python), ruler))
