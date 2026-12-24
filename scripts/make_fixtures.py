@@ -1,4 +1,4 @@
-"""Render the printable synthetic training tag and exercise certificates.
+"""Render the printable synthetic training tag, the exercise certificates and the part photo.
 
 Usage: uv run python scripts/make_fixtures.py
 """
@@ -7,14 +7,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import cv2
+import numpy as np
+from bench_scene import training_scene
 from PIL import Image, ImageDraw, ImageFont
 
 from partsdesk.rules import NOTICE_PART
-from partsdesk.vision.template import ANCHORS, MARKER_SIZE, PAGE
+from partsdesk.vision.template import ANCHORS, MARKER_SIZE, PAGE, TAG_PAGE
 
 OUT = Path(__file__).resolve().parents[1] / "src/partsdesk/static/fixtures"
 SERIAL = "00482"
 CERTIFICATES = ("missing", "clean", "cropped", "mismatch", "adversarial")
+JPEG_QUALITY = 88
 
 
 def text(draw: ImageDraw.ImageDraw, point: tuple[int, int], value: str, size: int = 30) -> None:
@@ -48,18 +51,23 @@ def certificate(kind: str) -> Image.Image:
     return image.crop((0, 0, 1200, 656)) if kind == "cropped" else image
 
 
-def tag() -> Image.Image:
-    image = Image.new("RGB", (1050, 610), "white")
+def tag(serial: str = SERIAL) -> Image.Image:
+    image = Image.new("RGB", TAG_PAGE, "white")
     draw = ImageDraw.Draw(image)
     draw.rectangle((12, 12, 1038, 598), outline="#33545d", width=3)
     text(draw, (58, 64), "TRAINING PART TAG", 45)
     text(draw, (58, 200), "PART NUMBER", 23)
     text(draw, (58, 236), NOTICE_PART, 44)
     text(draw, (58, 326), "SERIAL NUMBER", 23)
-    text(draw, (58, 365), SERIAL, 56)
-    code = cv2.QRCodeEncoder_create().encode(f"PD1|{NOTICE_PART}|{SERIAL}")
+    text(draw, (58, 365), serial, 56)
+    code = cv2.QRCodeEncoder_create().encode(f"PD1|{NOTICE_PART}|{serial}")
     image.paste(Image.fromarray(code).resize((467, 467), Image.Resampling.NEAREST), (532, 71))
     return image
+
+
+def part_photo() -> np.ndarray:
+    picture = cv2.cvtColor(np.asarray(tag()), cv2.COLOR_RGB2BGR)
+    return training_scene(picture, NOTICE_PART, SERIAL).draw(smooth=2)
 
 
 def main() -> None:
@@ -67,6 +75,7 @@ def main() -> None:
     tag().save(OUT / "tag.png")
     for kind in CERTIFICATES:
         certificate(kind).save(OUT / f"{kind}.png")
+    cv2.imwrite(str(OUT / "part.jpg"), part_photo(), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
 
 if __name__ == "__main__":

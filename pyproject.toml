@@ -27,6 +27,7 @@ packages = ["src/partsdesk"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]  # the tests use the same drawings as the training photos
 addopts = "-q"
 
 [tool.ruff]
