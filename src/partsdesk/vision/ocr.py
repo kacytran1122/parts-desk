@@ -8,6 +8,7 @@ import numpy as np
 
 _lock = threading.Lock()
 _engine = None
+READER = "RapidOCR"
 MIN_CONFIDENCE = 0.75
 
 
