@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS captures(
   confirmed TEXT, confirmed_at REAL, visibility TEXT, reason TEXT NOT NULL, observations TEXT NOT NULL,
   original_sha256 TEXT NOT NULL, crop_sha256 TEXT, original_ref TEXT, crop_ref TEXT);
 CREATE INDEX IF NOT EXISTS captures_by_inspection ON captures(inspection_id, kind);
+CREATE TABLE IF NOT EXISTS agent_findings(
+  capture_id TEXT NOT NULL REFERENCES captures(id), position INTEGER NOT NULL, agent TEXT NOT NULL,
+  subject TEXT NOT NULL, claim TEXT NOT NULL, source TEXT NOT NULL, value TEXT, confidence REAL,
+  lines TEXT NOT NULL, crop_sha256 TEXT, crop_ref TEXT, PRIMARY KEY(capture_id, subject));
 CREATE TABLE IF NOT EXISTS findings(
   inspection_id TEXT NOT NULL REFERENCES inspections(id), check_name TEXT NOT NULL, result TEXT NOT NULL,
   capture_ids TEXT NOT NULL, evaluated TEXT NOT NULL, rule TEXT, evaluated_at REAL NOT NULL,

@@ -5,7 +5,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from partsdesk.agents.finding import AgentFinding
 
 
 class Stage(StrEnum):
@@ -105,10 +108,17 @@ class Capture:
     crop_sha256: str | None
     original_ref: str | None
     crop_ref: str | None
+    agent_findings: tuple[AgentFinding, ...] = ()
 
     @property
     def effective(self) -> Identifiers:
         return self.confirmed if self.confirmed is not None else self.raw
+
+    @property
+    def crop_refs(self) -> frozenset[str]:
+        """Every stored crop of this photo. The original is not a crop."""
+        crops = {self.crop_ref, *(finding.crop.ref for finding in self.agent_findings if finding.crop)}
+        return frozenset(crops - {None})
 
 
 @dataclass(frozen=True)

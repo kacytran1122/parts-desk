@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from partsdesk.agents.finding import Subject
 from partsdesk.api.auth import require_operator
 from partsdesk.api.deps import CaptureId, InspectionId, analysis_slot, get_service, limit_writes
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
@@ -80,6 +81,13 @@ async def retake(inspection_id: InspectionId, capture_id: CaptureId, service: In
 @router.post("/{inspection_id}/close", dependencies=[Depends(limit_writes)])
 async def close(inspection_id: InspectionId, service: InspectionService = Service) -> dict:
     return to_json(await run_in_threadpool(service.close, inspection_id))
+
+
+@router.get("/{inspection_id}/captures/{capture_id}/findings/{subject}")
+async def finding_crop(inspection_id: InspectionId, capture_id: CaptureId, subject: Subject,
+                       service: InspectionService = Service) -> Response:
+    data = await run_in_threadpool(service.finding_crop, inspection_id, capture_id, subject)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{inspection_id}/captures/{capture_id}/{view}")

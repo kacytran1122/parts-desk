@@ -25,6 +25,15 @@ def test_evidence_refs_cannot_escape_the_store(tmp_path: Path, ref: str) -> None
         store.read(ref)
 
 
+def test_several_files_are_saved_together_or_not_at_all(tmp_path: Path) -> None:
+    store = EvidenceStore(tmp_path / "evidence")
+    stored = store.save_all("abc123", "cap1", {"original.png": b"photo", "serial_number.png": b"crop"})
+    assert store.read(stored["serial_number.png"].ref) == b"crop"
+    with pytest.raises(EvidenceError):
+        store.save_all("abc123", "cap2", {"original.png": b"photo", "../escape.png": b"crop"})
+    assert not list((tmp_path / "evidence").rglob("cap2*"))
+
+
 def test_unsafe_names_are_refused(tmp_path: Path) -> None:
     store = EvidenceStore(tmp_path / "evidence")
     with pytest.raises(EvidenceError):

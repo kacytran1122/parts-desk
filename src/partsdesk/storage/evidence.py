@@ -4,12 +4,13 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 _SAFE_PART = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_SAFE_NAME = re.compile(r"[a-z]{1,16}\.(png|jpeg)")
-_REF = re.compile(r"([A-Za-z0-9_-]{1,64})/([A-Za-z0-9_-]{1,64}-[a-z]{1,16}\.(?:png|jpeg))")
+_SAFE_NAME = re.compile(r"[a-z_]{1,24}\.(png|jpeg)")
+_REF = re.compile(r"([A-Za-z0-9_-]{1,64})/([A-Za-z0-9_-]{1,64}-[a-z_]{1,24}\.(?:png|jpeg))")
 
 
 class EvidenceError(Exception):
@@ -52,6 +53,18 @@ class EvidenceStore:
             self.delete(ref)
             raise
         return StoredFile(ref, sha256(data))
+
+    def save_all(self, inspection_id: str, capture_id: str, files: Mapping[str, bytes]) -> dict[str, StoredFile]:
+        """Save every file of one photo, or none of them."""
+        stored: dict[str, StoredFile] = {}
+        try:
+            for name, data in files.items():
+                stored[name] = self.save(inspection_id, capture_id, name, data)
+        except BaseException:
+            for item in stored.values():
+                self.delete(item.ref)
+            raise
+        return stored
 
     def read(self, ref: str) -> bytes:
         try:
