@@ -2,6 +2,8 @@
 name = "parts-desk"
 version = "0.3.0"
 description = "Training receiving-inspection worksheet: part tag, release certificate and independent evidence findings."
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "fastapi>=0.162,<1",
