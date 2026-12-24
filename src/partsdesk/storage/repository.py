@@ -3,24 +3,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
-from partsdesk.domain import (CallStatus, Capture, CaptureKind, CaptureSource, CaptureStatus, Check, Event,
-                              Finding, Identifiers, Inspection, Result, RuleRevision, Stage, Visibility,
-                              frozen_map)
+from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Check, Event, Finding,
+                              Identifiers, Inspection, Result, RuleRevision, Stage, Visibility, frozen_map)
 
 
 class NotFound(LookupError):
     pass
-
-
-@dataclass(frozen=True)
-class PhotoRequest:
-    inspection_id: str
-    kind: CaptureKind
-    armed_at: float
-    expires_at: float
-    token: str
 
 
 def _optional(enum: type, value: str | None):  # noqa: ANN202 - small enum helper
@@ -29,8 +19,7 @@ def _optional(enum: type, value: str | None):  # noqa: ANN202 - small enum helpe
 
 def _inspection(row: sqlite3.Row) -> Inspection:
     return Inspection(row["id"], row["training_case"], Stage(row["stage"]), row["operator"], row["created_at"],
-                      row["updated_at"], row["active_capture_id"], CallStatus(row["call_status"]),
-                      row["call_id"], row["room_id"], row["last_seq"])
+                      row["updated_at"], row["active_capture_id"], row["last_seq"])
 
 
 def _capture(row: sqlite3.Row) -> Capture:
@@ -47,10 +36,10 @@ def _capture(row: sqlite3.Row) -> Capture:
 
 
 def insert_inspection(db: sqlite3.Connection, item: Inspection, rule: RuleRevision) -> None:
-    db.execute("INSERT INTO inspections VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    db.execute("INSERT INTO inspections(id, training_case, stage, operator, created_at, updated_at, "
+               "active_capture_id, last_seq, rule_id, rule_version) VALUES(?,?,?,?,?,?,?,?,?,?)",
                (item.id, item.training_case, item.stage, item.operator, item.created_at, item.updated_at,
-                item.active_capture_id, item.call_status, item.call_id, item.room_id, item.last_seq,
-                rule.id, rule.version))
+                item.active_capture_id, item.last_seq, rule.id, rule.version))
 
 
 def get_inspection(db: sqlite3.Connection, inspection_id: str) -> Inspection:
@@ -61,10 +50,8 @@ def get_inspection(db: sqlite3.Connection, inspection_id: str) -> Inspection:
 
 
 def update_inspection(db: sqlite3.Connection, item: Inspection) -> None:
-    db.execute("UPDATE inspections SET stage=?, updated_at=?, active_capture_id=?, call_status=?, call_id=?, "
-               "room_id=?, last_seq=? WHERE id=?",
-               (item.stage, item.updated_at, item.active_capture_id, item.call_status, item.call_id,
-                item.room_id, item.last_seq, item.id))
+    db.execute("UPDATE inspections SET stage=?, updated_at=?, active_capture_id=?, last_seq=? WHERE id=?",
+               (item.stage, item.updated_at, item.active_capture_id, item.last_seq, item.id))
 
 
 def append_event(db: sqlite3.Connection, item: Inspection, kind: str, detail: str, at: float,
@@ -137,28 +124,3 @@ def list_findings(db: sqlite3.Connection, inspection_id: str) -> tuple[Finding, 
     items = [Finding(Check(row["check_name"]), Result(row["result"]), tuple(json.loads(row["capture_ids"])),
                      frozen_map(json.loads(row["evaluated"])), row["rule"]) for row in rows]
     return tuple(sorted(items, key=lambda item: order.index(item.check)))
-
-
-def arm_photo_request(db: sqlite3.Connection, request: PhotoRequest) -> None:
-    db.execute("INSERT OR REPLACE INTO photo_requests VALUES(1,?,?,?,?,?)",
-               (request.inspection_id, request.kind, request.armed_at, request.expires_at, request.token))
-
-
-def active_photo_request(db: sqlite3.Connection) -> PhotoRequest | None:
-    row = db.execute("SELECT * FROM photo_requests WHERE slot=1").fetchone()
-    if row is None:
-        return None
-    return PhotoRequest(row["inspection_id"], CaptureKind(row["kind"]), row["armed_at"], row["expires_at"],
-                        row["token"])
-
-
-def clear_photo_request(db: sqlite3.Connection) -> None:
-    db.execute("DELETE FROM photo_requests")
-
-
-def seen_inbound(db: sqlite3.Connection, event_id: str) -> bool:
-    return db.execute("SELECT 1 FROM inbound_events WHERE event_id=?", (event_id,)).fetchone() is not None
-
-
-def record_inbound(db: sqlite3.Connection, event_id: str, at: float) -> None:
-    db.execute("INSERT INTO inbound_events VALUES(?,?)", (event_id, at))

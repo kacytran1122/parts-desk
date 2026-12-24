@@ -9,7 +9,6 @@ from typing import Annotated
 from fastapi import HTTPException, Path, Request
 
 from partsdesk.config import Settings
-from partsdesk.inputs.base import LiveInput
 from partsdesk.service import InspectionService
 
 InspectionId = Annotated[str, Path(pattern=r"^[a-f0-9]{12}$")]
@@ -17,7 +16,6 @@ CaptureId = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
 
 WINDOW_SECONDS = 60.0
 WRITE_LIMIT = 60
-WEBHOOK_LIMIT = 120
 FAILED_LOGIN_LIMIT = 10
 
 
@@ -65,19 +63,6 @@ def get_service(request: Request) -> InspectionService:
     return request.app.state.service
 
 
-def get_live_input(request: Request) -> LiveInput:
-    return request.app.state.live_input
-
-
-def mode(settings: Settings) -> str:
-    return "live" if settings.live else "drill"
-
-
 def limit_writes(request: Request) -> None:
     if not request.app.state.write_limiter.allow(client_key(request)):
         raise HTTPException(429, "Too many requests. Wait a moment and retry.")
-
-
-def limit_webhook(request: Request) -> None:
-    if not request.app.state.webhook_limiter.allow(client_key(request)):
-        raise HTTPException(429, "Too many webhook deliveries.")

@@ -11,7 +11,7 @@
 <body>
 <header>
   <a href="/" class="wordmark"><span aria-hidden="true">PD</span> Parts Desk</a>
-  <span class="chip" id="mode-chip">TRAINING WORKSPACE</span>
+  <span class="chip">TRAINING DRILL</span>
 </header>
 <main>
   <section class="hero">
@@ -72,14 +72,6 @@
             </dl>
             <div class="buttons"><button id="tag">Read training QR</button><button id="tag-upload">Upload tag photo</button></div>
             <input id="tag-file" type="file" accept="image/png,image/jpeg" hidden>
-            <div id="live-tools" hidden>
-              <div class="buttons">
-                <button id="call">Call by FaceTime</button><button id="end-call">End call</button>
-                <button id="capture">Capture visible QR</button><button id="expect-tag">Expect tag iMessage</button>
-              </div>
-              <p class="sub" id="call-status"></p>
-              <img id="camera" alt="Current FaceTime caller frame" hidden>
-            </div>
           </div>
         </section>
 
@@ -91,7 +83,7 @@
               <div><dt>Serial number</dt><dd id="cert-serial"></dd></div>
             </dl>
             <p id="cert-description" class="sub"></p>
-            <div class="buttons"><button id="cert-upload">Upload certificate</button><button id="expect-cert" hidden>Expect certificate iMessage</button></div>
+            <div class="buttons"><button id="cert-upload">Upload certificate</button></div>
             <input id="cert-file" type="file" accept="image/png,image/jpeg" hidden>
             <div class="samples">
               <label for="variant">Training photo</label>

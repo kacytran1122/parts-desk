@@ -3,7 +3,6 @@ let current;
 let busy = false;
 let footerKey;
 let footerUrl;
-let cameraUrl;
 
 function auth() {
   const token = el("token").value.trim();
@@ -69,8 +68,6 @@ function render() {
   el("draft-box").hidden = !current.issuer_draft;
   put("draft", current.issuer_draft ?? "");
   el("events").replaceChildren(...current.events.slice().reverse().map((entry) => element("li", entry.text)));
-  el("call-tools").hidden = current.mode !== "live";
-  el("expect-photo").hidden = current.mode !== "live";
   replaceFooter(cert);
 }
 
@@ -98,13 +95,6 @@ click("new", async () => {
 });
 click("tag", async () => { current = await request(route("/fixture"), {variant:"tag"}); });
 click("fixture", async () => { current = await request(route("/fixture"), {variant:el("variant").value}); });
-click("call", async () => {
-  await request(route("/facetime"), {});
-  current = await request(route());
-});
-click("capture", async () => { current = await request(route("/capture-tag"), {}); });
-click("expect-tag", async () => { current = await request(route("/expect-photo"), {kind:"tag"}); });
-click("expect-photo", async () => { current = await request(route("/expect-photo"), {kind:"certificate"}); });
 
 function connectUpload(button, input, kind) {
   el(button).addEventListener("click", () => el(input).click());
@@ -139,30 +129,3 @@ async function load() {
 }
 el("token").addEventListener("change", () => perform(load));
 perform(load);
-
-async function liveUpdate() {
-  if (!busy && current?.mode === "live") {
-    const id = current.id;
-    const previous = current.events.at(-1)?.seq;
-    try {
-      const result = await request(route());
-      if (!busy && current.id === id && current.events.at(-1)?.seq === previous &&
-          result.events.at(-1)?.seq !== previous) {
-        current = result;
-        render();
-      }
-      const frame = await fetch("/api/cases/" + id + "/preview", {headers:auth(),cache:"no-store"});
-      const blob = frame.ok && frame.status !== 204 ? await frame.blob() : null;
-      if (current.id === id) {
-        if (cameraUrl) URL.revokeObjectURL(cameraUrl);
-        cameraUrl = blob ? URL.createObjectURL(blob) : undefined;
-        const camera = el("camera");
-        camera.hidden = !cameraUrl;
-        if (cameraUrl) camera.src = cameraUrl;
-        else camera.removeAttribute("src");
-      }
-    } catch {}
-  }
-  setTimeout(liveUpdate, 1200);
-}
-liveUpdate();

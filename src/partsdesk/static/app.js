@@ -2,7 +2,6 @@
 
 const el = (id) => document.getElementById(id);
 const EMPTY = "Not captured";
-const POLL_MS = 1500;
 const LABELS = {
   awaiting_evidence: "Awaiting evidence", match: "IDs match", different_values: "Different values",
   insufficient_evidence: "Insufficient evidence", section_present: "Section present",
@@ -14,7 +13,6 @@ const LABELS = {
   awaiting_certificate: "Awaiting certificate", confirming_certificate: "Confirm the certificate reading",
   review_ready: "Ready for inspector review", closed: "Closed",
   training_fixture: "Training fixture", inspector_upload: "Inspector upload",
-  facetime_frame: "FaceTime frame", chert_imessage: "iMessage attachment",
 };
 const WARN = new Set(["different_values", "insufficient_evidence", "issuer_verification_needed", "human_review",
   "retake_requested", "inspector_review_needed", "retake_or_verify"]);
@@ -23,7 +21,6 @@ let current = null;
 let busy = false;
 let cropKey = null;
 let cropUrl = null;
-let cameraUrl = null;
 
 const label = (value) => LABELS[value] ?? value ?? EMPTY;
 const put = (id, text) => { el(id).textContent = text ?? EMPTY; };
@@ -112,11 +109,6 @@ function renderEvents() {
 function render() {
   el("desk").hidden = false;
   put("case", `CASE ${current.id.toUpperCase()}`);
-  const live = current.mode === "live";
-  put("mode-chip", live ? "LIVE REHEARSAL" : "TRAINING DRILL");
-  el("live-tools").hidden = !live;
-  el("expect-cert").hidden = !live;
-  put("call-status", live ? `Call: ${current.call.status}` : "");
   renderFindings();
   renderCaptures();
   renderEvidence();
@@ -176,11 +168,6 @@ click("confirm", async () => {
 });
 click("retake", async () => { current = await request(route(`/captures/${current.pending.id}/retake`), {}); });
 click("close", async () => { current = await request(route("/close"), {}); });
-click("call", async () => { await request(route("/facetime"), {}); current = await request(route()); });
-click("end-call", async () => { await request(route("/facetime/end"), {}); });
-click("capture", async () => { current = await request(route("/capture-tag"), {}); });
-click("expect-tag", async () => { current = await request(route("/expect-photo"), { kind: "tag" }); });
-click("expect-cert", async () => { current = await request(route("/expect-photo"), { kind: "certificate" }); });
 
 click("export", async () => {
   const response = await fetch(route("/report"), { headers: auth(), cache: "no-store" });
@@ -216,30 +203,8 @@ async function restore() {
 el("token").addEventListener("change", () => perform(restore));
 perform(restore);
 
-async function refreshPreview() {
-  const response = await fetch(route("/preview"), { headers: auth(), cache: "no-store" });
-  const blob = response.status === 200 ? await response.blob() : null;
-  if (cameraUrl) URL.revokeObjectURL(cameraUrl);
-  cameraUrl = blob ? URL.createObjectURL(blob) : null;
-  el("camera").hidden = !cameraUrl;
-  if (cameraUrl) el("camera").src = cameraUrl;
-  else el("camera").removeAttribute("src");
-}
-
-async function poll() {
-  if (!busy && current) {
-    const id = current.id;
-    try {
-      const update = await request(route(`/events?after=${current.last_seq}`));
-      if (!busy && current?.id === id && update.events.length) {
-        current = await request(route());
-        render();
-      }
-      if (current?.mode === "live") await refreshPreview();
-    } catch {
-      // Keep polling; the next tick reloads from the latest snapshot.
-    }
-  }
-  setTimeout(poll, POLL_MS);
-}
-poll();
+// Another tab may have changed this case. Check when the inspector comes back instead of polling,
+// so an idle worksheet lets the server scale to zero.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && current) perform(async () => { current = await request(route()); });
+});
