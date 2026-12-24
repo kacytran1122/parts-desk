@@ -1,12 +1,21 @@
 """Reading a photo of the part itself: the tag beside it, the part and its data plate."""
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import pytest
-from bench_scene import Scene, paper_tag, training_scene
+from bench_scene import Bushing, Scene, paper_tag, training_scene
 from make_fixtures import tag as printed_tag
+from part_model import FakeSession, SeenByModel, seen
 
+from partsdesk.agents import part_agent
+from partsdesk.agents.finding import Agent, AgentFinding, Subject
+from partsdesk.vision.detector import PartDetector
+from partsdesk.vision.images import encode_png
+from partsdesk.vision.part_photo import MAX_CROP_EDGE, PartPhotoReader, PartReading
 from partsdesk.vision.qr import TagReading, find_tags
 from partsdesk.vision.template import TAG_PAGE, TAG_QR
 
@@ -18,6 +27,9 @@ def picture(serial: str = SERIAL) -> np.ndarray:
 
 
 SCENE = training_scene(picture(), PART, SERIAL)
+PHOTO = SCENE.draw()
+BUSHING = SCENE.camera.project(SCENE.bushing.rims())
+TAG, PLATE = (SCENE.camera.project(np.column_stack([sheet.corners(), np.zeros(4)])) for sheet in SCENE.sheets)
 
 
 def on_the_photo(scene: Scene, box: tuple[int, int, int, int]) -> np.ndarray:
@@ -67,3 +79,115 @@ def test_other_codes_are_not_training_tags(text: str) -> None:
 
 def test_a_photo_without_a_code_has_no_tags() -> None:
     assert find_tags(Scene(SCENE.camera, SCENE.bushing).draw()) == ()
+
+
+def read(*objects: SeenByModel, photo: np.ndarray = PHOTO) -> PartReading:
+    """What the reader makes of a photo in which the model recognizes these objects."""
+    return PartPhotoReader(PartDetector(FakeSession(*objects)))(encode_png(photo))
+
+
+def pixels(png: bytes) -> np.ndarray:
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+
+
+def test_the_part_and_its_plate_are_cut_out_of_the_photo() -> None:
+    reading = read(seen("metal cylinder", BUSHING, PHOTO), seen("riveted metal plate", PLATE, PHOTO, 0.8))
+    assert (reading.part.name, reading.plate.name, reading.other_parts) == ("metal cylinder", "riveted metal plate", 0)
+    for item, outline in ((reading.part, BUSHING), (reading.plate, PLATE)):
+        width, height = np.ptp(outline, axis=0)
+        crop = pixels(item.crop_png)
+        margin = 0.15 * max(width, height)
+        assert width < crop.shape[1] < width + margin and height < crop.shape[0] < height + margin
+
+
+@pytest.mark.parametrize("area", [(0, 0, *TAG_PAGE), (40, 180, 520, 440)], ids=["whole tag", "its text"])
+def test_the_paper_tag_is_never_taken_for_a_data_plate(area: tuple[int, int, int, int]) -> None:
+    paper = seen("metal plate with text", on_the_photo(SCENE, area), PHOTO, 0.9)
+    assert read(paper).plate is None
+    assert read(paper, seen("riveted metal plate", PLATE, PHOTO, 0.4)).plate.name == "riveted metal plate"
+
+
+@pytest.mark.parametrize("outline", [TAG, on_the_photo(SCENE, TAG_QR)], ids=["tag", "QR code"])
+def test_the_paper_tag_is_never_taken_for_a_part(outline: np.ndarray) -> None:
+    assert read(seen("metal object", outline, PHOTO)).part is None
+
+
+def test_a_small_part_lying_on_its_tag_is_still_found() -> None:
+    on_the_paper = on_the_photo(SCENE, (60, 180, 420, 560))
+    assert read(seen("metal ring", on_the_paper, PHOTO)).part.name == "metal ring"
+
+
+def test_a_large_part_with_its_tag_on_it_is_still_found() -> None:
+    around_the_tag = on_the_photo(SCENE, (-400, -300, 1300, 900))
+    assert read(seen("metal object", around_the_tag, PHOTO)).part.name == "metal object"
+
+
+def test_one_part_that_is_recognized_twice_counts_once() -> None:
+    upper_rim = SCENE.camera.project(SCENE.bushing.rims()[180:])
+    reading = read(seen("metal ring", upper_rim, PHOTO, 0.7), seen("metal cylinder", BUSHING, PHOTO, 0.5))
+    assert (reading.part.name, reading.other_parts) == ("metal ring", 0)
+
+
+def test_other_parts_in_the_photo_are_counted() -> None:
+    second = SCENE.camera.project(Bushing(-20, -60, 12, 8, 10).rims())
+    reading = read(seen("tube", second, PHOTO, 0.4), seen("metal cylinder", BUSHING, PHOTO, 0.6))
+    assert (reading.part.name, reading.other_parts) == ("metal cylinder", 1)
+
+
+def test_crops_stay_small_even_from_a_large_photo() -> None:
+    large = cv2.resize(PHOTO, (4000, 3000))
+    everything = np.array([[0, 0], [4000, 0], [4000, 3000], [0, 3000]])
+    crop = pixels(read(seen("metal object", everything, large), photo=large).part.crop_png)
+    assert max(crop.shape) == MAX_CROP_EDGE
+
+
+def by_subject(reading: PartReading) -> dict[Subject, AgentFinding]:
+    return {finding.subject: finding for finding in part_agent.report(reading)}
+
+
+def test_the_part_agent_reports_the_part_its_plate_and_the_tag_beside_it() -> None:
+    found = by_subject(read(seen("metal cylinder", BUSHING, PHOTO, 0.6), seen("riveted metal plate", PLATE, PHOTO)))
+    assert {subject: finding.value for subject, finding in found.items()} == {
+        Subject.PART: "metal cylinder", Subject.DATA_PLATE: "riveted metal plate",
+        Subject.PART_TAG: "1856M94P01 / 00482"}
+    assert found[Subject.PART].claim == ("The clearest part in the photo looks like a metal cylinder. "
+                                         "The name is only a hint.")
+    assert found[Subject.PART].confidence == pytest.approx(0.6)
+    assert found[Subject.PART_TAG].claim == "The tag in the photo reads part 1856M94P01, serial 00482."
+    for finding in found.values():
+        assert finding.agent is Agent.PART and finding.source in {"YOLOE-26", "OpenCV QR reader"}
+        assert finding.crop.sha256 == hashlib.sha256(finding.crop.png).hexdigest()
+
+
+def test_the_crop_of_the_tag_is_straightened() -> None:
+    crop = pixels(by_subject(read())[Subject.PART_TAG].crop.png)
+    assert crop.shape == (TAG_PAGE[1], TAG_PAGE[0], 3)
+    assert cv2.QRCodeDetector().detectAndDecode(crop)[0] == f"PD1|{PART}|{SERIAL}"
+
+
+def test_what_was_not_found_is_said_openly_and_without_a_crop() -> None:
+    found = by_subject(read(photo=Scene(SCENE.camera, None).draw()))
+    assert {subject: finding.claim for subject, finding in found.items()} == {
+        Subject.PART: "No part was found in the photo. The detector can miss small or wrapped parts.",
+        Subject.DATA_PLATE: "No data plate was found. Many small parts have none.",
+        Subject.PART_TAG: "No readable part tag is in the photo."}
+    assert all(finding.value is None and finding.crop is None for finding in found.values())
+
+
+def test_other_parts_are_reported_only_when_there_are_some() -> None:
+    reading = read(seen("metal cylinder", BUSHING, PHOTO))
+    assert Subject.OTHER_PARTS not in by_subject(reading)
+    assert by_subject(replace(reading, other_parts=1))[Subject.OTHER_PARTS].claim == (
+        "1 more object looks like a part. Only the clearest one was checked.")
+    assert by_subject(replace(reading, other_parts=2))[Subject.OTHER_PARTS].claim == (
+        "2 more objects look like parts. Only the clearest one was checked.")
+
+
+@pytest.mark.parametrize("second,value,text", [
+    ("00482", "1856M94P01 / 00482", ()),
+    ("00428", None, ("1856M94P01 / 00482", "1856M94P01 / 00428"))], ids=["same", "different"])
+def test_two_tags_are_fine_only_when_they_agree(second: str, value: str | None, text: tuple[str, ...]) -> None:
+    two = Scene(SCENE.camera, None, (paper_tag(picture(), 0, 30), paper_tag(picture(second), 5, -35, 8)))
+    finding = by_subject(read(photo=two.draw()))[Subject.PART_TAG]
+    assert (finding.value, set(finding.text)) == (value, set(text))
+    assert ("different parts" in finding.claim) == bool(text)

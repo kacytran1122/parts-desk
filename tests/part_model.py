@@ -10,12 +10,26 @@ from partsdesk.vision.prompts import PART_NAMES, PLATE_NAMES
 
 NAMES = (*PART_NAMES, *PLATE_NAMES)
 CANDIDATES, MASKS, MASK_EDGE, SHRINK = 8400, 32, 160, 4
+INPUT_EDGE = 640
+SeenByModel = tuple[dict[str, float], tuple[int, int, int, int], str | np.ndarray]
+
+
+def seen(name: str, outline: np.ndarray, photo: np.ndarray, score: float = 0.6) -> SeenByModel:
+    """An object the model recognizes, given by its outline in a photo."""
+    height, width = photo.shape[:2]
+    scale = INPUT_EDGE / max(height, width)
+    points = np.asarray(outline) * scale + ((INPUT_EDGE - width * scale) / 2, (INPUT_EDGE - height * scale) / 2)
+    (x1, y1), (x2, y2) = np.rint(points.min(axis=0)).astype(int), np.rint(points.max(axis=0)).astype(int)
+    return {name: score}, (x1, y1, x2, y2), points
 
 
 class FakeSession:
-    """Each object is ({name: score}, box, shape). Boxes are pixels of the 640 x 640 model input."""
+    """Each object is ({name: score}, box, shape). Boxes are pixels of the 640 x 640 model input.
 
-    def __init__(self, *objects: tuple[dict[str, float], tuple[int, int, int, int], str], names: object = None) -> None:
+    The shape is "round", "box", "no mask", or an outline in the same pixels.
+    """
+
+    def __init__(self, *objects: SeenByModel, names: object = None) -> None:
         self._objects, self.seen = objects, None
         self._names = dict(enumerate(NAMES)) if names is None else names
 
@@ -32,7 +46,9 @@ class FakeSession:
                 rows[4 + NAMES.index(name), index] = score
             rows[4 + len(NAMES) + index, index] = 1
             box = tuple(value // SHRINK for value in (x1, y1, x2, y2))
-            if shape == "round":
+            if isinstance(shape, np.ndarray):
+                cv2.fillPoly(masks[index], [np.int32(np.rint(cv2.convexHull(np.float32(shape)) / SHRINK))], 8)
+            elif shape == "round":
                 center, axes = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2), ((box[2] - box[0]) // 2,) * 2
                 cv2.ellipse(masks[index], center, axes, 0, 0, 360, 8, -1)
             elif shape == "box":
