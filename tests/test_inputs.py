@@ -6,9 +6,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOVED = ("chert", "livekit", "facetime", "imessage")
-CHECKED = tuple(path for folder in ("src", "web/public", "web/api", ".github", ".devcontainer")
+CHECKED = tuple(path for folder in ("src", "frontend/src", "web/public", "web/api", ".github", ".devcontainer")
                 for path in sorted((ROOT / folder).rglob("*"))
-                if path.suffix in {".py", ".js", ".html", ".css", ".yml", ".json"})
+                if path.suffix in {".py", ".ts", ".tsx", ".js", ".html", ".css", ".yml", ".json"})
 
 
 @pytest.mark.parametrize("path", CHECKED, ids=lambda path: str(path.relative_to(ROOT)))

@@ -103,8 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN202 - Starlette signature
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
-        if request.url.path.startswith("/api/"):
-            response.headers.setdefault("Cache-Control", "no-store")
+        # A page and its script belong together, so a browser asks for both whether they are still current.
+        response.headers.setdefault("Cache-Control", "no-store" if request.url.path.startswith("/api/") else "no-cache")
         return response
 
     _install_error_handlers(app)
@@ -119,6 +119,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/desk", include_in_schema=False)
+    async def desk() -> FileResponse:
+        return FileResponse(STATIC / "desk.html")
 
     @app.get("/api/config", dependencies=[Depends(require_operator)])
     async def config() -> dict:

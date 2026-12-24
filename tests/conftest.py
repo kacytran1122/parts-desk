@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
+import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from subprocess import run
 
 import cv2
 import numpy as np
@@ -61,6 +64,19 @@ def certificate(fixture_bytes) -> Callable[..., CertificateReading]:
         return read_certificate(photo)
 
     return read
+
+
+@pytest.fixture(scope="session")
+def node() -> str:
+    """Node.js, if it is new enough to run TypeScript as it is."""
+    found = shutil.which("node")
+    if found:
+        command = [found, "-p", "process.features.typescript"]
+        if "strip" in run(command, capture_output=True, text=True, check=False).stdout:  # noqa: S603 - our command
+            return found
+    if os.environ.get("CI"):
+        pytest.fail("Node.js 22.18 or newer is needed to check the public site's rules.")
+    pytest.skip("There is no Node.js 22.18 or newer.")
 
 
 @pytest.fixture

@@ -158,6 +158,16 @@ def test_health_is_public_but_configuration_is_private(tmp_path: Path) -> None:
         assert client.get("/api/config", headers=AUTH).json() == {"mode": "drill"}
 
 
+def test_browsers_ask_before_they_use_a_page_or_its_script_again(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path)
+    with client:
+        for path in ("/", "/desk", "/static/assets/desk.js", "/static/assets/desk.css"):
+            assert client.get(path).headers["cache-control"] == "no-cache", path
+        script = client.get("/static/assets/desk.js")
+        same = client.get("/static/assets/desk.js", headers={"If-None-Match": script.headers["etag"]})
+        assert same.status_code == 304 and same.headers["cache-control"] == "no-cache"
+
+
 def test_index_has_security_headers(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     with client:
@@ -165,6 +175,15 @@ def test_index_has_security_headers(tmp_path: Path) -> None:
         assert page.status_code == 200 and "Parts Desk" in page.text
         assert "default-src 'self'" in page.headers["content-security-policy"]
         assert page.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize(("path", "heading"), [("/", "Does the paper"), ("/desk", "Check the tag")])
+def test_landing_page_and_worksheet_open_without_a_token(tmp_path: Path, path: str, heading: str) -> None:
+    client, _ = make_client(tmp_path)
+    with client:
+        page = client.get(path)
+        assert page.status_code == 200 and heading in page.text
+        assert "script-src 'self'" in page.headers["content-security-policy"]
 
 
 def test_the_page_offers_its_source_code(tmp_path: Path) -> None:

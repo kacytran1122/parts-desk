@@ -1,0 +1,6 @@
+# `npm run build` in frontend/ writes these files. GitHub folds them in a review.
+src/partsdesk/static/*.html linguist-generated
+src/partsdesk/static/assets/** linguist-generated
+web/public/** linguist-generated
+# tests/test_worksheet.py records this one.
+frontend/tests/answers.json linguist-generated
