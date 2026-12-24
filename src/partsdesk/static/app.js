@@ -17,6 +17,8 @@ const LABELS = {
 const WARN = new Set(["different_values", "insufficient_evidence", "issuer_verification_needed", "human_review",
   "retake_requested", "inspector_review_needed", "retake_or_verify"]);
 
+const SIGN_IN_ERRORS = new Set([401, 429]);
+
 let current = null;
 let busy = false;
 let cropKey = null;
@@ -42,7 +44,7 @@ async function request(path, body) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = typeof result.detail === "string" ? result.detail : "That request was not accepted.";
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), { status: response.status });
   }
   return result;
 }
@@ -134,6 +136,31 @@ async function replaceCrop(attempt) {
   }
 }
 
+/** After a refused action, show what the server has now. The first error stays the message. */
+async function showServerState(error) {
+  if (!current || SIGN_IN_ERRORS.has(error.status)) return;
+  try {
+    current = await request(route());
+    render();
+  } catch {
+    // The inspector already gets the original error.
+  }
+}
+
+/** Pick up changes made elsewhere, without blocking, delaying or replacing what the inspector does. */
+async function refreshInBackground() {
+  const shown = current;
+  if (!shown || busy) return;
+  try {
+    const latest = await request(`/api/inspections/${shown.id}`);
+    if (busy || current !== shown || latest.last_seq <= shown.last_seq) return;
+    current = latest;
+    render();
+  } catch {
+    // The page keeps the last known state; the next action reports any problem.
+  }
+}
+
 async function perform(handler) {
   if (busy) return;
   busy = true;
@@ -142,6 +169,7 @@ async function perform(handler) {
     await handler();
     if (current) render();
   } catch (error) {
+    await showServerState(error);
     put("status", error.message);
   } finally {
     busy = false;
@@ -206,5 +234,5 @@ perform(restore);
 // Another tab may have changed this case. Check when the inspector comes back instead of polling,
 // so an idle worksheet lets the server scale to zero.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && current) perform(async () => { current = await request(route()); });
+  if (document.visibilityState === "visible") refreshInBackground();
 });
