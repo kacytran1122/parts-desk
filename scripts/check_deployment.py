@@ -20,6 +20,7 @@ START_SECONDS = 120  # a server that was scaled to zero needs a while
 REQUEST_SECONDS = 60
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 PNG = b"\x89PNG\r\n\x1a\n"
+TRAINING_PART, SIZE_TOLERANCE = (48, 48, 36), 3  # millimetres
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -73,6 +74,13 @@ def wait_until_healthy(server: Server) -> None:
     expect(f"health check after {time.monotonic() - start:.0f} s", answer, {"status": "ok"})
 
 
+def is_the_training_part(size: str | None) -> bool:
+    """Whether a size like "48 × 48 × 36 mm" is right, within a few millimetres."""
+    edges = [int(number) for number in re.findall(r"\d+", size or "")]
+    return len(edges) == len(TRAINING_PART) and all(
+        abs(edge - true) <= SIZE_TOLERANCE for edge, true in zip(edges, TRAINING_PART, strict=True))
+
+
 def capture(server: Server, inspection: str, variant: str) -> tuple[dict, str]:
     """Submit one training photo. Returns the waiting photo and its address."""
     start = time.monotonic()
@@ -95,7 +103,9 @@ def walk(server: Server) -> None:
     expect("the part, its plate and its tag are found",
            [found[subject]["value"] is not None for subject in ("part", "data_plate", "part_tag")], [True] * 3)
     print(f"    part: {found['part']['value']} {found['part']['confidence']:.2f}, "
-          f"plate: {found['data_plate']['value']} {found['data_plate']['confidence']:.2f}")
+          f"plate: {found['data_plate']['value']} {found['data_plate']['confidence']:.2f}, "
+          f"size: {found['size']['value']}")
+    expect("the size of the part is about right", is_the_training_part(found["size"]["value"]), True)
     expect("the evidence can be downloaded",
            [server.get(f"{address}/findings/{subject}")[:len(PNG)] for subject in found], [PNG] * len(found))
     server.post(f"{address}/confirm")

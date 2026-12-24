@@ -1,5 +1,8 @@
 """Settings come only from the environment, and problems never repeat a value."""
+import re
 from pathlib import Path
+
+import pytest
 
 from partsdesk.config import Settings
 
@@ -30,3 +33,21 @@ def test_the_part_model_is_optional_and_a_missing_file_is_reported_without_its_p
 def test_every_problem_is_reported_at_once() -> None:
     settings = Settings.from_env({"PARTS_DESK_OPS_TOKEN": "short", "PARTS_DESK_PART_MODEL": "/nowhere/model.onnx"})
     assert len(settings.problems()) == 2
+
+
+def test_the_width_of_printed_codes_is_a_number_of_millimetres() -> None:
+    assert Settings.from_env({}).qr_width_mm is None
+    known = Settings.from_env({"PARTS_DESK_QR_WIDTH_MM": " 35.5 "})
+    assert known.qr_width_mm == 35.5 and known.problems() == ()
+
+
+@pytest.mark.parametrize("width", ["wide", "nan", "inf", "-35", "0", "4", "501", "35mm", "35,5"])
+def test_an_impossible_width_is_reported_without_its_value(width: str) -> None:
+    assert Settings.from_env({"PARTS_DESK_QR_WIDTH_MM": width}).problems() == (
+        "PARTS_DESK_QR_WIDTH_MM must be a number of millimetres from 5 to 500.",)
+
+
+def test_the_example_file_lists_every_setting() -> None:
+    root = Path(__file__).resolve().parents[1]
+    used = set(re.findall(r"PARTS_DESK_[A-Z_]+", (root / "src/partsdesk/config.py").read_text()))
+    assert used == set(re.findall(r"^(PARTS_DESK_[A-Z_]+)=", (root / ".env.example").read_text(), re.MULTILINE))

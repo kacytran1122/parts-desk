@@ -2,24 +2,25 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from partsdesk.agents.finding import Subject
 from partsdesk.api.auth import require_operator
-from partsdesk.api.deps import CaptureId, InspectionId, analysis_slot, get_service, limit_writes
+from partsdesk.api.deps import CaptureId, InspectionId, analysis_slot, get_service, get_settings, limit_writes
 from partsdesk.api.schemas import Confirmation, FixtureRequest, NewInspection
+from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource, Identifiers
+from partsdesk.geometry.base import PhotoFacts
+from partsdesk.inputs.training import read_training_photo
 from partsdesk.inputs.upload import read_upload
 from partsdesk.report import to_json
 from partsdesk.service import InspectionService
 from partsdesk.vision.images import image_type
 
-FIXTURE_DIR = Path(__file__).resolve().parents[1] / "static/fixtures"
 router = APIRouter(prefix="/api/inspections", dependencies=[Depends(require_operator)])
 Service = Depends(get_service)
 ANALYZE = [Depends(limit_writes), Depends(analysis_slot)]
@@ -54,15 +55,20 @@ async def export(inspection_id: InspectionId, service: InspectionService = Servi
 
 @router.post("/{inspection_id}/fixtures", dependencies=ANALYZE)
 async def fixture(inspection_id: InspectionId, body: FixtureRequest, service: InspectionService = Service) -> dict:
-    data = await run_in_threadpool((FIXTURE_DIR / body.file_name).read_bytes)
-    return to_json(await run_in_threadpool(service.capture, inspection_id, body.kind, data, CaptureSource.FIXTURE))
+    photo = await run_in_threadpool(read_training_photo, body.file_name)
+    return to_json(await run_in_threadpool(service.capture, inspection_id, body.kind, photo.data, CaptureSource.FIXTURE,
+                                           photo.facts))
 
 
 @router.post("/{inspection_id}/uploads/{kind}", dependencies=ANALYZE)
 async def upload(inspection_id: InspectionId, kind: CaptureKind, photo: UploadFile = File(...),
-                 service: InspectionService = Service) -> dict:
-    uploaded = await read_upload(photo)
-    return to_json(await run_in_threadpool(service.capture, inspection_id, kind, uploaded.data, CaptureSource.UPLOAD))
+                 camera: str | None = Form(None), service: InspectionService = Service,
+                 settings: Settings = Depends(get_settings)) -> dict:
+    """`camera` is optional JSON about the camera. Only the size of a part uses it."""
+    uploaded = await read_upload(photo, camera)
+    facts = PhotoFacts(uploaded.camera, settings.qr_width_mm)
+    return to_json(await run_in_threadpool(service.capture, inspection_id, kind, uploaded.data, CaptureSource.UPLOAD,
+                                           facts))
 
 
 @router.post("/{inspection_id}/captures/{capture_id}/confirm", dependencies=[Depends(limit_writes)])

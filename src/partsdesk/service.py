@@ -19,6 +19,7 @@ from partsdesk.agents.finding import AgentFinding, EvidenceCrop, Subject
 from partsdesk.agents.judge import judge
 from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection,
                               RuleRevision, Stage, Visibility)
+from partsdesk.geometry.base import PhotoFacts
 from partsdesk.report import Snapshot
 from partsdesk.rules import evaluate, issuer_request_draft, review_status
 from partsdesk.storage import repository as repo
@@ -83,7 +84,7 @@ class InspectionService:
                  clock: Callable[[], float] = time.time,
                  tag_reader: Callable[[bytes], TagReading] = read_tag,
                  certificate_reader: Callable[[bytes], CertificateReading] = read_certificate,
-                 part_reader: Callable[[bytes], PartReading] | None = None) -> None:
+                 part_reader: Callable[[bytes, PhotoFacts], PartReading] | None = None) -> None:
         initialize(db_path, rule)
         self._db, self._evidence, self._rule, self._clock = db_path, evidence, rule, clock
         self._examiner = Examiner(tag_reader, certificate_reader, part_reader)
@@ -136,13 +137,14 @@ class InspectionService:
 
     # Captures --------------------------------------------------------------
 
-    def capture(self, inspection_id: str, kind: CaptureKind, data: bytes, source: CaptureSource) -> Snapshot:
+    def capture(self, inspection_id: str, kind: CaptureKind, data: bytes, source: CaptureSource,
+                facts: PhotoFacts = PhotoFacts()) -> Snapshot:
         with transaction(self._db) as db:
             self._require_capture(repo.get_inspection(db, inspection_id), kind)
             if len(repo.list_captures(db, inspection_id)) >= MAX_CAPTURES:
                 raise WorkflowError(f"This inspection already holds {MAX_CAPTURES} photos. Start a new inspection.")
         try:
-            examination = self._examiner.examine(kind, data)
+            examination = self._examiner.examine(kind, data, facts)
         except CaptureError as error:
             self.note(inspection_id, "capture_unreadable", f"{SOURCE_LABELS[source]}: {error}")
             raise

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from partsdesk.agents.finding import Agent, AgentFinding, EvidenceCrop, Subject
+from partsdesk.geometry.base import Shape, SizeEstimate
 from partsdesk.vision.detector import MODEL_NAME
-from partsdesk.vision.part_photo import PartReading, SeenObject
+from partsdesk.vision.part_photo import PartReading, SeenObject, SizeCheck
 
-QR_READER = "OpenCV QR reader"
+QR_READER, SIZE_ESTIMATE = "OpenCV QR reader", "Size estimate"
+ROUGH = "This is a rough estimate, not a measurement."
 
 
 def _seen(subject: Subject, item: SeenObject, claim: str) -> AgentFinding:
@@ -60,8 +62,32 @@ def _unread_codes(reading: PartReading) -> tuple[AgentFinding, ...]:
                          str(number), crop=EvidenceCrop.of(reading.unread_png)),)
 
 
+def _about(size: SizeEstimate) -> tuple[str, str]:
+    """The numbers alone, and our sentence about what they mean and when they hold."""
+    edges = [str(max(round(edge), 1)) for edge in (size.length, size.width, size.height) if edge is not None]
+    numbers = f"{' × '.join(edges)} mm"
+    if size.shape is Shape.ROUND:
+        return numbers, (f"About {edges[0]} mm wide and {edges[2]} mm high, if the part is round, stands upright and "
+                         "the tag lies flat beside it.")
+    if size.shape is Shape.COVERED:
+        return f"covers {numbers}", (f"From this angle the part covers about {numbers} of the surface, if the tag lies "
+                                     "flat beside it. The part itself can be smaller.")
+    return numbers, (f"A box around the part is about {numbers}, if the tag lies flat beside it. Such a box often "
+                     "comes out too large, most of all for flat parts.")
+
+
+def _size(check: SizeCheck | None) -> tuple[AgentFinding, ...]:
+    if check is None:
+        return ()
+    if check.estimate is None:
+        return (AgentFinding(Agent.PART, Subject.SIZE, f"No size was estimated. {check.problem}", SIZE_ESTIMATE),)
+    value, claim = _about(check.estimate)
+    return (AgentFinding(Agent.PART, Subject.SIZE, f"{claim} {ROUGH}", check.estimate.method, value,
+                         crop=EvidenceCrop.of(check.picture_png)),)
+
+
 def report(reading: PartReading) -> tuple[AgentFinding, ...]:
     """Always the part, its plate and the tag, also when they were not found."""
     every_tag_was_read = bool(reading.tags) and not reading.unread_codes
     return (_part(reading.part), *_other_parts(reading.other_parts), _data_plate(reading.plate, every_tag_was_read),
-            _tag(reading), *_unread_codes(reading))
+            _tag(reading), *_unread_codes(reading), *_size(reading.size))
