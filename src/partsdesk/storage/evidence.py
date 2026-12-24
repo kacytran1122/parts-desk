@@ -45,8 +45,12 @@ class EvidenceStore:
         folder.mkdir(mode=0o700, exist_ok=True)
         ref = f"{inspection_id}/{capture_id}-{name}"
         descriptor = os.open(self._path(ref), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
+        except BaseException:
+            self.delete(ref)
+            raise
         return StoredFile(ref, sha256(data))
 
     def read(self, ref: str) -> bytes:

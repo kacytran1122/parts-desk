@@ -125,3 +125,28 @@ def test_close_blocks_further_work(service, fixture_bytes):
     assert service.close(key).inspection.stage is Stage.CLOSED
     with pytest.raises(WorkflowError):
         service.capture(key, CERT, fixture_bytes("missing"), FIX)
+
+
+def test_a_failed_crop_save_leaves_no_files_behind(service, fixture_bytes, tmp_path, monkeypatch) -> None:
+    key = confirmed_tag(service, fixture_bytes).inspection.id
+    before = sorted((tmp_path / "evidence").rglob("*.*"))
+    save = service._evidence.save
+
+    def full_disk(inspection_id: str, capture_id: str, name: str, data: bytes):
+        if name == "crop.png":
+            raise OSError("No space left on device")
+        return save(inspection_id, capture_id, name, data)
+
+    monkeypatch.setattr(service._evidence, "save", full_disk)
+    with pytest.raises(OSError):
+        service.capture(key, CERT, fixture_bytes("missing"), FIX)
+    assert sorted((tmp_path / "evidence").rglob("*.*")) == before
+
+
+def test_an_inspection_holds_a_limited_number_of_photos(service, fixture_bytes, monkeypatch) -> None:
+    monkeypatch.setattr("partsdesk.service.MAX_CAPTURES", 2)
+    key = service.open_inspection("operator").inspection.id
+    for _ in range(2):
+        service.capture(key, TAG, fixture_bytes("tag"), FIX)
+    with pytest.raises(WorkflowError, match="Start a new inspection"):
+        service.capture(key, TAG, fixture_bytes("tag"), FIX)

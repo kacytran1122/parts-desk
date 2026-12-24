@@ -32,6 +32,7 @@ __all__ = ["CaptureError", "CorrectionError", "InspectionService", "NotFound", "
 log = logging.getLogger("partsdesk")
 _PART = re.compile(r"[A-Z0-9-]{1,24}")
 _SERIAL = re.compile(r"[A-Z0-9]{1,18}")
+MAX_CAPTURES = 40  # per inspection, so one case cannot fill the evidence storage
 SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD: "Inspector upload"}
 
 
@@ -123,6 +124,8 @@ class InspectionService:
     def capture(self, inspection_id: str, kind: CaptureKind, data: bytes, source: CaptureSource) -> Snapshot:
         with transaction(self._db) as db:
             self._require_capture(repo.get_inspection(db, inspection_id), kind)
+            if len(repo.list_captures(db, inspection_id)) >= MAX_CAPTURES:
+                raise WorkflowError(f"This inspection already holds {MAX_CAPTURES} photos. Start a new inspection.")
         try:
             analysis = self._analyze(kind, data)
         except CaptureError as error:
@@ -233,7 +236,11 @@ class InspectionService:
         original = self._evidence.save(inspection_id, capture_id, f"original.{image_type(data)}", data)
         if crop_png is None:
             return (original,)
-        return original, self._evidence.save(inspection_id, capture_id, "crop.png", crop_png)
+        try:
+            return original, self._evidence.save(inspection_id, capture_id, "crop.png", crop_png)
+        except BaseException:
+            self._evidence.delete(original.ref)
+            raise
 
     def _record(self, db: sqlite3.Connection, inspection_id: str, kind: CaptureKind, source: CaptureSource,
                 capture_id: str, analysis: _Analysis,
