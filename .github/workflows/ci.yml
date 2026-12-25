@@ -177,7 +177,7 @@ jobs:
           python3 -u scripts/check_deployment.py http://127.0.0.1:8002 > stopped.txt 2>&1 & walk=$!
           timeout 90 sh -c 'until grep --quiet "tag photo analyzed" stopped.txt; do sleep 0.1; done'
           sleep 1  # by now it reads the certificate, which takes several seconds
-          docker stop -t 45 stopped
+          docker stop -t 30 stopped  # as long as Azure waits
           wait "$walk" || true  # nobody answers the request after that one
           cat stopped.txt
           grep --quiet "mismatch photo analyzed" stopped.txt

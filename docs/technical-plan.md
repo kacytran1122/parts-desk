@@ -139,9 +139,9 @@ There is one operator token and no accounts for single inspectors. Limits are ke
 
 ## 8. Container and hosting
 
-The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and builds the pages in another, so neither PyTorch nor Node.js ends up in the image. [start.sh](../deploy/start.sh) prepares the data folder as root and then starts the server as a normal user, who cannot get root rights back. When the container is told to stop, the server gets 30 seconds to finish the photo that it is reading.
+The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and builds the pages in another, so neither PyTorch nor Node.js ends up in the image. [start.sh](../deploy/start.sh) prepares the data folder as root and then starts the server as a normal user, who cannot get root rights back. When the container is told to stop, the server gives the photo that it is reading 25 more seconds, because Azure ends it after 30.
 
-[main.bicep](../deploy/azure/main.bicep) describes the server on Azure: no copy while nobody uses it, one copy otherwise, `/healthz` for the start and for later, both secrets stored as secrets. It names the image by its digest, so exactly the tested image runs.
+[main.bicep](../deploy/azure/main.bicep) describes the server on Azure: no copy while nobody uses it, one copy otherwise, `/healthz` for the start and for later, both secrets stored as secrets. Azure asks every second whether the server is ready, because the first visitor after a pause is waiting for that. It names the image by its digest, so exactly the tested image runs.
 
 [demo.bicep](../deploy/azure/demo.bicep) starts the same image as a public demo, with `PARTS_DESK_PUBLIC_DEMO=1`. [demo.py](../src/partsdesk/api/demo.py) then builds a server that only has the public pages and one route, which reads a photo of a tag or a certificate. It opens no storage and loads no part model. The inspection itself runs in the browser, with the same rules in TypeScript. Azure puts the visitor's address at the end of `X-Forwarded-For`, and the limit for each visitor counts by that one.
 
@@ -170,7 +170,7 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 ## 10. Open points
 
 - The size was only measured on drawings, never on real photos of parts with a known size.
-- The deployment has not been tried on Azure itself yet, and the database only with Postgres 17, not at a host such as Neon.
+- Only the public demo has been tried on Azure itself, not the full app. The database has only been tried with Postgres 17, not at a host such as Neon.
 - Data plates are found but not read. Names of parts are not reliable.
 - There is no limit for all photos together, so a database can fill up. [The guide](../deploy/azure/README.md#when-the-database-is-full) says how to make room.
 - The supplier and the buyer in the FAA notice are not compared with anything. That would need a purchase order.
