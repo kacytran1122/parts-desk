@@ -1,7 +1,8 @@
 # Parts Desk on Azure Container Apps
 
 Parts Desk runs on one small server with 1 CPU and 2 GB of memory. It stops about five minutes after the last request
-and starts again on the next visit, which then takes longer than usual. The same container can be two things:
+and starts again on the next visit. The first page of the demo then takes about four seconds. The same container can be
+two things:
 
 | | Public demo | Full app |
 | --- | --- | --- |
@@ -12,7 +13,8 @@ and starts again on the next visit, which then takes longer than usual. The same
 | File | [demo.bicep](demo.bicep) | [main.bicep](main.bicep) |
 
 You can start with the demo and add the full app later. GitHub compiles both files on every push, and tests the same
-container as both, with the same CPU and memory. Nobody has tried them on Azure itself yet.
+container as both, with the same CPU and memory. [This demo](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)
+runs on Azure. Nobody has tried the full app there yet.
 
 You do not have to install anything: every command below also works in the browser, in
 [Azure Cloud Shell](https://shell.azure.com) (choose Bash).
@@ -121,9 +123,13 @@ the same command with the number added. It then checks that the inspection and i
 | --- | --- |
 | Update a server | Run `git pull`, then the command that created it, with the name of the newest image. |
 | Change the token or the database | Run the command that created the full app again and enter the new one. |
-| Watch the log | `az containerapp logs show --name parts-desk --resource-group parts-desk --follow` (nothing is stored). For the demo, the name is `parts-desk-demo`. |
+| Watch the log | `az containerapp logs show --name parts-desk --resource-group parts-desk --follow` (nothing is stored, so open the address of the server first if it sleeps). For the demo, the name is `parts-desk-demo`. |
 | Remove only the demo | `az containerapp delete --name parts-desk-demo --resource-group parts-desk` |
 | Remove everything | `az group delete --name parts-desk` (this does not touch the database) |
+
+Azure may choose [express](https://learn.microsoft.com/azure/container-apps/express-overview) for these servers, a newer
+kind that starts faster and costs the same. Some pages of the portal do not work for it. It has its own at
+[containerapps.azure.com](https://containerapps.azure.com).
 
 The command for the full app always asks for both the token and the address, and it forgets `qrWidthMm` unless you add it
 again. The old server keeps running, with the old token, until the new one is ready, and it stays if the new one does

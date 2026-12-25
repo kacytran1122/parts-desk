@@ -4,6 +4,8 @@ Parts Desk helps an inspector check an aircraft part when it arrives. It compare
 
 It is a training tool with fictional records. It never approves a part. It collects evidence, shows what does not fit together, and leaves every decision to a human inspector.
 
+**[Try the demo in your browser](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)**, without signing in. It checks the two papers.
+
 [What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
 
 ## What it checks
