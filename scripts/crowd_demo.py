@@ -16,8 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
-from check_demo import TRAINING_TAG, Demo
-from check_deployment import expect, wait_until_healthy
+from check_demo import Demo
+from check_deployment import TRAINING_TAG, expect, numbers, wait_until_healthy
 from make_fixtures import certificate
 
 from partsdesk.api.demo import PLACES
@@ -28,6 +28,7 @@ from partsdesk.vision.template import BLOCK_7_DESCRIPTION, BLOCK_8_PART, BLOCK_1
 ANSWER_SECONDS = 600
 HEALTH_SECONDS = 5  # Azure restarts a container whose health check takes longer than 10
 LINE, STEP, LINES = 9, 14, 4  # pixels, and how many of them fit into the reader's limit
+PARTS = 2  # photos of a part, one right after the other
 
 
 def page() -> np.ndarray:
@@ -46,9 +47,8 @@ def small_print() -> np.ndarray:
     return image
 
 
-def most_pixels() -> np.ndarray:
+def most_pixels(image: np.ndarray) -> np.ndarray:
     """As many as are allowed, with a fourth value for each of them."""
-    image = page()
     scale = (MAX_PIXELS / (image.shape[0] * image.shape[1])) ** 0.5
     large = cv2.resize(image, (int(image.shape[1] * scale), int(image.shape[0] * scale)), interpolation=cv2.INTER_CUBIC)
     return cv2.cvtColor(large, cv2.COLOR_BGR2BGRA)
@@ -56,10 +56,12 @@ def most_pixels() -> np.ndarray:
 
 def crowd() -> list[tuple[str, bytes]]:
     """Every photo is as large as allowed. What follows the end of a PNG is ignored."""
-    papers = [cv2.imencode(".png", image)[1].tobytes() for image in (small_print(), most_pixels())]
-    tags = [(FOLDER / "tag.png").read_bytes()] * (PLACES - len(papers))
-    return [(kind, photo.ljust(MAX_BYTES, b"\0")) for kind, photos in (("certificate", papers), ("tag", tags))
-            for photo in photos]
+    papers = [cv2.imencode(".png", image)[1].tobytes() for image in (small_print(), most_pixels(page()))]
+    part = cv2.imencode(".png", most_pixels(cv2.imread(str(FOLDER / "part.jpg"))))[1].tobytes()
+    tag = (FOLDER / "tag.png").read_bytes()
+    photos = [*(("certificate", paper) for paper in papers), *[("part", part)] * PARTS]
+    return [(kind, photo.ljust(MAX_BYTES, b"\0"))
+            for kind, photo in photos + [("tag", tag)] * (PLACES - len(photos))]
 
 
 def visit(address: str, number: int, kind: str, photo: bytes) -> tuple[bool, float]:
@@ -73,7 +75,7 @@ def visit(address: str, number: int, kind: str, photo: bytes) -> tuple[bool, flo
     start = time.monotonic()
     with urllib.request.urlopen(request, timeout=ANSWER_SECONDS) as reply:  # noqa: S310
         answer = json.load(reply)
-    was_read = bool(answer["observations"]) if kind == "certificate" else answer["part"] is not None
+    was_read = bool(answer["observations"]) if kind == "certificate" else numbers(answer) == TRAINING_TAG
     return was_read, time.monotonic() - start
 
 
@@ -103,8 +105,8 @@ def main() -> None:
     print(f"    the last one after {max(seconds for _, seconds in answers):.0f} s")
     print(f"    slowest health check: {health.result():.1f} s")
     expect("the health check stays quick", health.result() < HEALTH_SECONDS, True)
-    tag = demo.read("tag", demo.page("/static/fixtures/tag.png"))
-    expect("the next visitor is served as usual", (tag["part"], tag["serial"]), TRAINING_TAG)
+    expect("the next visitor is served as usual", numbers(demo.read("tag", demo.page("/static/fixtures/tag.png"))),
+           TRAINING_TAG)
 
 
 if __name__ == "__main__":

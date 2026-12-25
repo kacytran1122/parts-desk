@@ -23,6 +23,8 @@ START_SECONDS = 120  # a server that was scaled to zero needs a while
 REQUEST_SECONDS = 60
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 PNG = b"\x89PNG\r\n\x1a\n"
+CONFIGURATION = {"mode": "drill", "part_photos": True}
+TRAINING_TAG = {"part": "1856M94P01", "serial": "00482"}
 TRAINING_PART, SIZE_TOLERANCE = (48, 48, 36), 3  # millimetres
 
 
@@ -82,11 +84,28 @@ def wait_until_healthy(server: Server) -> None:
     expect(f"health check after {time.monotonic() - start:.0f} s", answer, {"status": "ok"})
 
 
+def numbers(answer: dict) -> dict:
+    """The part number and the serial number, as in TRAINING_TAG."""
+    return {name: answer[name] for name in TRAINING_TAG}
+
+
 def is_the_training_part(size: str | None) -> bool:
     """Whether a size like "48 × 48 × 36 mm" is right, within a few millimetres."""
     edges = [int(number) for number in re.findall(r"\d+", size or "")]
     return len(edges) == len(TRAINING_PART) and all(
         abs(edge - true) <= SIZE_TOLERANCE for edge, true in zip(edges, TRAINING_PART))  # noqa: B905 - Python 3.9
+
+
+def check_the_part(findings: list[dict]) -> dict[str, dict]:
+    """The training photo shows a steel part, its tag and a data plate. Returns what was found, by subject."""
+    found = {finding["subject"]: finding for finding in findings}
+    expect("the part, its plate and its tag are found",
+           [found[subject]["value"] is not None for subject in ("part", "data_plate", "part_tag")], [True] * 3)
+    print(f"    part: {found['part']['value']} {found['part']['confidence']:.2f}, "
+          f"plate: {found['data_plate']['value']} {found['data_plate']['confidence']:.2f}, "
+          f"size: {found['size']['value']}")
+    expect("the size of the part is about right", is_the_training_part(found["size"]["value"]), True)
+    return found
 
 
 def capture(server: Server, inspection: str, variant: str) -> tuple[dict, str]:
@@ -110,26 +129,20 @@ def look_again(server: Server, inspection_id: str) -> None:
 
 def walk(server: Server) -> str:
     """Returns the number of the inspection."""
-    expect("part photos are switched on", json.loads(server.get("/api/config")), {"mode": "drill", "part_photos": True})
+    expect("part photos are switched on", json.loads(server.get("/api/config")), CONFIGURATION)
     inspection_id = server.post("/api/inspections", {"training_case": "rehearsal"})["id"]
     inspection = f"/api/inspections/{inspection_id}"
-    for variant in ("tag", "mismatch"):
-        _, address = capture(server, inspection, variant)
-        body = server.post(f"{address}/confirm")
-    expect("the wrong serial number is reported", [point["subject"] for point in body["judge"]["disagreements"]],
-           ["serial_number"])
-
     photo, address = capture(server, inspection, "part")
-    found = {finding["subject"]: finding for finding in photo["agent_findings"]}
-    expect("the part, its plate and its tag are found",
-           [found[subject]["value"] is not None for subject in ("part", "data_plate", "part_tag")], [True] * 3)
-    print(f"    part: {found['part']['value']} {found['part']['confidence']:.2f}, "
-          f"plate: {found['data_plate']['value']} {found['data_plate']['confidence']:.2f}, "
-          f"size: {found['size']['value']}")
-    expect("the size of the part is about right", is_the_training_part(found["size"]["value"]), True)
+    found = check_the_part(photo["agent_findings"])
     expect("the evidence can be downloaded",
            [server.get(f"{address}/findings/{subject}")[:len(PNG)] for subject in found], [PNG] * len(found))
-    server.post(f"{address}/confirm")
+    body = server.post(f"{address}/confirm")
+    expect("the same photo gives the numbers of the tag", numbers(body["tag"]["confirmed"]), TRAINING_TAG)
+
+    _, address = capture(server, inspection, "mismatch")
+    body = server.post(f"{address}/confirm")
+    expect("the wrong serial number is reported", [point["subject"] for point in body["judge"]["disagreements"]],
+           ["serial_number"])
 
     report = json.loads(server.get(f"{inspection}/report"))
     expect("a person decides", (report["judge"]["decision"], report["part"]["status"]), ("human_review", "confirmed"))

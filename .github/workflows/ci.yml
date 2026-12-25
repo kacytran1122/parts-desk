@@ -175,7 +175,7 @@ jobs:
           docker run --detach --name stopped --cpus 1 --memory 2g --memory-swap 2g \
             --publish 127.0.0.1:8002:8000 --env PARTS_DESK_OPS_TOKEN parts-desk:ci
           python3 -u scripts/check_deployment.py http://127.0.0.1:8002 > stopped.txt 2>&1 & walk=$!
-          timeout 90 sh -c 'until grep --quiet "tag photo analyzed" stopped.txt; do sleep 0.1; done'
+          timeout 90 sh -c 'until grep --quiet "the same photo gives the numbers of the tag" stopped.txt; do sleep 0.1; done'
           sleep 1  # by now it reads the certificate, which takes several seconds
           docker stop -t 30 stopped  # as long as Azure waits
           wait "$walk" || true  # nobody answers the request after that one

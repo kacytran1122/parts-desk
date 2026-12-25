@@ -10,9 +10,15 @@ from pathlib import Path
 import check_deployment
 import pytest
 from fastapi.testclient import TestClient
+from part_model import training_part_reader
 from test_api import AUTH, make_client, start_with_confirmed_tag
+from test_api import TOKEN as APP_TOKEN
+
+from partsdesk.api import app as full_app
+from partsdesk.config import Settings
 
 TOKEN = "not-a-real-token"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
 
 
 class Listener(HTTPServer):
@@ -103,6 +109,24 @@ class RealApp:
 
     def get(self, path: str) -> bytes:
         return self._client.get(path, headers=AUTH).content
+
+    def post(self, path: str, body: dict | None = None) -> dict:
+        return self._client.post(path, headers=AUTH, json=body or {}).json()
+
+
+def test_the_walk_begins_with_the_part_and_ends_with_a_closed_inspection(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    model = tmp_path / "part-model.onnx"
+    model.write_bytes(b"stand-in")
+    monkeypatch.setattr(full_app.PartDetector, "load", lambda path: path)
+    monkeypatch.setattr(full_app, "PartPhotoReader", lambda *_: training_part_reader())
+    client = TestClient(full_app.create_app(Settings(tmp_path / "data", ops_token=APP_TOKEN, part_model=model)))
+    number = check_deployment.walk(RealApp(client))
+    assert client.get(f"/api/inspections/{number}", headers=AUTH).json()["stage"] == "closed"
+    printed, workflow = capsys.readouterr().out, WORKFLOW.read_text()
+    waits_for = ["the same photo gives the numbers of the tag", "mismatch photo analyzed"]
+    assert sorted(waits_for, key=printed.index) == waits_for
+    assert all(f'"{words}"' in workflow for words in waits_for), "a step on GitHub waits for these words"
 
 
 def test_an_earlier_inspection_has_to_be_there_with_the_same_photos(
