@@ -6,6 +6,7 @@ from partsdesk.domain import (Capture, CaptureStatus, Check, Finding, Result, Re
 
 FAA_NOTICE_URL = "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713"
 NOTICE_PART = "1856M94P01"
+NOTICE_DESCRIPTION = "BUSHING SHRD (IGV)"  # block 7 for that part; no check uses it, but the judge asks
 
 GE_FOOTER_RULE = RuleRevision(
     id="PD-GE-FOOTER",

@@ -21,6 +21,10 @@ MIN_REFERENCE_SHARPNESS = 65.0
 INK_LEVEL = 175
 BLANK_INK_RATIO = 0.002
 HEADING = re.compile(r"USER[IL]NSTALLER[A-Z]?RESPONSIBILITIES")
+DESCRIPTION_LINE = r"^7\s*DESCRIPTION\s*:?\s*(.+)$"
+PART_LINE = r"^8\s*PART\s*NUMBER\s*:?\s*([A-Z0-9]{5,18})$"
+SERIAL_LINE = r"^10\s*SERIAL\s*NUMBER\s*:?\s*([0-9]{5})$"
+CONTRAST, CONTRAST_TILES = 3.0, (4, 4)
 
 
 class BlockReading(NamedTuple):
@@ -89,13 +93,24 @@ def crop(image: np.ndarray, box: Box, pad: int = 0) -> np.ndarray:
     return cv2.copyMakeBorder(region, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
 
 
-def read_block(page: np.ndarray, box: Box, pattern: str) -> BlockReading:
-    region = crop(page, box, pad=12)
-    for text, score in read_lines(region):
+def _find_line(image: np.ndarray, pattern: str) -> tuple[str | None, float | None]:
+    for text, score in read_lines(image):
         match = re.search(pattern, text.upper().strip()) if score >= MIN_CONFIDENCE else None
         if match:
-            return BlockReading(match[1].strip(), score, encode_png(region))
-    return BlockReading(None, None, encode_png(region))
+            return match[1].strip(), score
+    return None, None
+
+
+def read_block(page: np.ndarray, box: Box, pattern: str) -> BlockReading:
+    region = crop(page, box, pad=12)
+    return BlockReading(*_find_line(region, pattern), encode_png(region))
+
+
+def read_again(block: BlockReading, pattern: str) -> str | None:
+    """The same pixels once more, with more contrast. A mistake often comes out differently this way."""
+    grey = cv2.imdecode(np.frombuffer(block.crop_png, np.uint8), cv2.IMREAD_GRAYSCALE)
+    clearer = cv2.createCLAHE(CONTRAST, CONTRAST_TILES).apply(grey)
+    return _find_line(cv2.cvtColor(clearer, cv2.COLOR_GRAY2BGR), pattern)[0]
 
 
 def _retake(reason: str, crop_png: bytes | None = None) -> CertificateReading:
@@ -113,9 +128,8 @@ def read_certificate(data: bytes) -> CertificateReading:
     if not reference_read or cv2.Laplacian(reference, cv2.CV_64F).var() < MIN_REFERENCE_SHARPNESS:
         return _retake("The footer reference is unreadable. Retake with less glare or blur.", evidence)
     blocks = CertificateBlocks(
-        read_block(page, BLOCK_7_DESCRIPTION, r"^7\s*DESCRIPTION\s*:?\s*(.+)$"),
-        read_block(page, BLOCK_8_PART, r"^8\s*PART\s*NUMBER\s*:?\s*([A-Z0-9]{5,18})$"),
-        read_block(page, BLOCK_10_SERIAL, r"^10\s*SERIAL\s*NUMBER\s*:?\s*([0-9]{5})$"),
+        read_block(page, BLOCK_7_DESCRIPTION, DESCRIPTION_LINE), read_block(page, BLOCK_8_PART, PART_LINE),
+        read_block(page, BLOCK_10_SERIAL, SERIAL_LINE),
     )
     section = crop(page, FOOTER_SECTION)
     footer_lines = read_lines(crop(page, FOOTER_SECTION, pad=18))

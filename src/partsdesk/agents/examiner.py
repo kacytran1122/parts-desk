@@ -51,7 +51,8 @@ class Examiner:
         reading = self._read_certificate(photo)
         return Examination(Identifiers(reading.part, reading.serial, reading.description), reading.reason,
                            reading.visibility, reading.observations, reading.crop_png,
-                           paper_agent.report(reading) + issuer_agent.report(reading))
+                           (*paper_agent.report(reading), *paper_agent.check_again(reading),
+                            *issuer_agent.report(reading)))
 
     def _part(self, photo: bytes, facts: PhotoFacts) -> Examination:
         """The identifiers are those of the tag lying beside the part, when there is exactly one."""

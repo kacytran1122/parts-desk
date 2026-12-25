@@ -151,6 +151,14 @@ def earlier_inspections(db: Connection, now: Inspection, ids: Identifiers, limit
     return tuple(_inspection(row) for row in rows)
 
 
+def confirmed_readings(db: Connection, kind: CaptureKind, limit: int) -> tuple[tuple[Identifiers, Identifiers], ...]:
+    """What was read and what the inspector confirmed, the newest first."""
+    rows = db.execute("SELECT raw, confirmed FROM captures WHERE status=? AND kind=? "
+                      "ORDER BY confirmed_at DESC LIMIT ?", (CaptureStatus.CONFIRMED, kind, limit))
+    return tuple((Identifiers.from_dict(json.loads(row["raw"])), Identifiers.from_dict(json.loads(row["confirmed"])))
+                 for row in rows)
+
+
 def get_rule(db: Connection, inspection_id: str) -> RuleRevision:
     row = db.execute("SELECT r.* FROM rule_revisions r JOIN inspections i ON r.id=i.rule_id AND "
                      "r.version=i.rule_version WHERE i.id=?", (inspection_id,)).fetchone()

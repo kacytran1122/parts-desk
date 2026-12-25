@@ -4,13 +4,18 @@ The judge has one possible decision. It cannot approve or reject anything.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from enum import StrEnum
 
-from partsdesk.agents.finding import AgentFinding, Subject
-from partsdesk.domain import Capture, RuleRevision, Visibility
+from partsdesk.agents.finding import SECOND_READING, AgentFinding, Subject
+from partsdesk.domain import Capture, Earlier, ReviewStatus, RuleRevision, Visibility
+from partsdesk.rules import NOTICE_DESCRIPTION
 
 IDENTIFIERS = ((Subject.PART_NUMBER, "part", "part number"), (Subject.SERIAL_NUMBER, "serial", "serial number"))
+LOOK_ALIKES = str.maketrans("10", "IO")  # a text reader often takes one for the other
+ALMOST_THE_SAME = 0.85  # one or two misread characters; the short "BUSHING" of the falsified papers reaches 0.67
 
 
 class Decision(StrEnum):
@@ -83,6 +88,50 @@ def _unread(paper: str, capture: Capture) -> list[Point]:
     return points
 
 
+def _read_twice(certificate: Capture) -> list[Point]:
+    """A second reading that contradicts the confirmed number deserves a look, whoever is right."""
+    found = {finding.subject: finding.value for finding in certificate.agent_findings}
+    points = []
+    for subject, name, words in IDENTIFIERS:
+        read, counted = getattr(certificate.raw, name), getattr(certificate.effective, name)
+        again = found.get(SECOND_READING[subject])
+        if counted and again and again != counted:
+            points.append(Point(subject, f"A second reading of the certificate gave another {words}.",
+                                (Side("First reading" if read == counted else "Inspector", counted),
+                                 Side("Second reading", again))))
+    return points
+
+
+def _plain(text: str) -> str:
+    """What counts when two printed descriptions are compared."""
+    return re.sub(r"[^A-Z0-9]", "", text.upper()).translate(LOOK_ALIKES)
+
+
+def _description(certificate: Capture, rule: RuleRevision) -> list[Point]:
+    """The FAA notice names this sign of the falsified papers too. None of the three checks looks at it."""
+    ids = certificate.effective
+    if ids.part != rule.predicates["part_number"] or not ids.description:
+        return []
+    read, expected = _plain(ids.description), _plain(NOTICE_DESCRIPTION)
+    if read == expected:
+        return []
+    sides = Side("Certificate", ids.description), Side("FAA notice", NOTICE_DESCRIPTION)
+    if SequenceMatcher(None, read, expected).ratio() >= ALMOST_THE_SAME:
+        return [Point(Subject.UNCLEAR_DESCRIPTION, "The description in block 7 is almost what the FAA notice says. "
+                                                   "It may be a misreading.", sides)]
+    return [Point(Subject.DESCRIPTION, "Block 7 of the certificate gives another description than the FAA notice.",
+                  sides)]
+
+
+def _seen_before(earlier: tuple[Earlier, ...]) -> list[Point]:
+    if not earlier:
+        return []
+    needed_review = any(item.review is ReviewStatus.INSPECTOR_REVIEW for item in earlier)
+    advice = ("Its papers needed a review then." if needed_review else
+              "Check that it is the same part coming back.")
+    return [Point(Subject.SEEN_BEFORE, f"This part and serial number was here before. {advice}")]
+
+
 def _footer(certificate: Capture, rule: RuleRevision) -> tuple[list[Point], list[Point]]:
     section = rule.predicates["expected_section"]
     if certificate.visibility is Visibility.MISSING:
@@ -121,7 +170,7 @@ def _part_photo(tag: Capture, certificate: Capture, photo: Capture | None) -> tu
 
 
 def judge(tag: Capture | None, certificate: Capture | None, rule: RuleRevision,
-          part: Capture | None = None) -> Judgement | None:
+          part: Capture | None = None, earlier: tuple[Earlier, ...] = ()) -> Judgement | None:
     """Judge confirmed captures only. There is nothing to compare until both papers are confirmed."""
     if tag is None or certificate is None:
         return None
@@ -130,6 +179,6 @@ def judge(tag: Capture | None, certificate: Capture | None, rule: RuleRevision,
     return Judgement(
         disagreements=(*_different(tag, certificate, "certificate"), *_corrections("part tag", tag),
                        *_corrections("certificate", certificate), *missing, *different_part),
-        open_questions=(*_unread("part tag", tag), *_unread("certificate", certificate), *unverified,
-                        *about_the_part),
+        open_questions=(*_unread("part tag", tag), *_unread("certificate", certificate), *_read_twice(certificate),
+                        *unverified, *_description(certificate, rule), *_seen_before(earlier), *about_the_part),
     )
