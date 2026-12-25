@@ -50,6 +50,29 @@ def test_paper_agent_reports_nothing_from_a_page_it_could_not_straighten(certifi
     assert paper_agent.report(certificate("cropped")) == ()
 
 
+def test_the_paper_agent_checks_its_own_numbers_with_a_second_reading(certificate) -> None:
+    found = by_subject(paper_agent.check_again(certificate("missing")))
+    assert {subject: finding.value for subject, finding in found.items()} == {
+        Subject.PART_NUMBER_AGAIN: "1856M94P01", Subject.SERIAL_NUMBER_AGAIN: "00482"}
+    assert found[Subject.SERIAL_NUMBER_AGAIN].claim == "A second reading of block 10 gives 00482 too."
+    assert {(finding.agent, finding.source, finding.crop) for finding in found.values()} == {
+        (Agent.PAPER, "RapidOCR, more contrast", None)}
+
+
+def test_a_second_reading_never_replaces_the_first(certificate, monkeypatch: pytest.MonkeyPatch) -> None:
+    reading = certificate("missing")
+    monkeypatch.setattr("partsdesk.vision.certificate.read_lines", lambda image: (("10 SERIAL NUMBER: 00428", 0.9),))
+    found = by_subject(paper_agent.check_again(reading))
+    assert found[Subject.SERIAL_NUMBER_AGAIN].claim == "A second reading of block 10 gives 00428 instead."
+    assert found[Subject.PART_NUMBER_AGAIN].value is None
+    assert found[Subject.PART_NUMBER_AGAIN].claim == "A second reading of block 8 gave nothing."
+    assert reading.serial == "00482"
+
+
+def test_a_page_that_could_not_be_straightened_is_not_read_again(certificate) -> None:
+    assert paper_agent.check_again(certificate("cropped")) == ()
+
+
 @pytest.mark.parametrize("photo,value", [
     ("clean", "section_present"), ("missing", "section_missing"), ("adversarial", "unresolved"), ("cropped", "retake")])
 def test_issuer_agent_compares_the_footer_with_the_template(certificate, photo: str, value: str) -> None:

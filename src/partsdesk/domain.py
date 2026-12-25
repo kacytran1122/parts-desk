@@ -159,6 +159,15 @@ class Inspection:
 
 
 @dataclass(frozen=True)
+class Earlier:
+    """An earlier inspection of the same part, and how its papers looked then."""
+
+    inspection_id: str
+    opened_at: float
+    review: ReviewStatus
+
+
+@dataclass(frozen=True)
 class Event:
     inspection_id: str
     seq: int

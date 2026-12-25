@@ -190,7 +190,7 @@ def test_a_photo_stays_when_the_answer_of_the_database_is_lost(
             service.capture(key, CERT, fixture_bytes("missing"), FIX)
     pending = service.snapshot(key).pending()
     assert service.evidence(key, pending.id, "original") == fixture_bytes("missing")
-    for finding in pending.agent_findings:
+    for finding in (item for item in pending.agent_findings if item.crop):
         assert hashlib.sha256(service.finding_crop(key, pending.id, finding.subject)).hexdigest() == finding.crop.sha256
 
 
@@ -222,8 +222,11 @@ def test_agent_findings_are_kept_with_the_photo_and_its_crops(service, fixture_b
     pending = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
     assert [(finding.subject, finding.value) for finding in pending.agent_findings] == [
         (Subject.DESCRIPTION, "BUSHING"), (Subject.PART_NUMBER, "1856M94P01"), (Subject.SERIAL_NUMBER, "00482"),
+        (Subject.PART_NUMBER_AGAIN, "1856M94P01"), (Subject.SERIAL_NUMBER_AGAIN, "00482"),
         (Subject.ISSUER_FOOTER, "section_missing")]
-    for finding in pending.agent_findings:
+    pictures = [finding for finding in pending.agent_findings if finding.crop]
+    assert len(pictures) == 4  # a second reading uses the pixels of the first one
+    for finding in pictures:
         crop = service.finding_crop(key, pending.id, finding.subject)
         assert hashlib.sha256(crop).hexdigest() == finding.crop.sha256
     footer = pending.agent_findings[-1]
@@ -246,7 +249,8 @@ def test_rejected_readings_keep_their_findings_but_not_their_crops(
     first = service.capture(key, CERT, fixture_bytes("missing"), FIX).pending()
     snap = service.retake(key, first.id) if by == "retake" else service.capture(key, CERT, fixture_bytes("clean"), FIX)
     rejected = next(capture for capture in snap.captures if capture.id == first.id)
-    assert len(rejected.agent_findings) == 4 and all(finding.crop.ref is None for finding in rejected.agent_findings)
+    pictures = [finding.crop for finding in rejected.agent_findings if finding.crop]
+    assert len(pictures) == 4 and all(crop.ref is None for crop in pictures)
     assert [ref for ref in kept_photos(storage, tmp_path) if first.id in ref] == [f"{key}/{first.id}-original.png"]
 
 

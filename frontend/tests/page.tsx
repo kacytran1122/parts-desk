@@ -57,17 +57,22 @@ function rules() {
   return { backend, now };
 }
 
-/** Load the worksheet. `changes` replaces parts of the backend for one test. */
+/** Load the worksheet. `changes` replaces parts of the backend for one test. Without a camera, it takes files. */
 export async function openWorksheet(changes: Partial<Backend> = {}) {
   const { backend, now } = rules();
   const user = userEvent.setup();
   render(<Desk backend={{ ...backend, ...changes }} />);
   await act(async () => {}); // by now it has looked for a saved inspection
   const card = (name: string | RegExp) => screen.getByRole("region", { name });
+  const press = (name: string | RegExp) => user.click(screen.getByRole("button", { name }));
   return {
-    user, card, current: () => now(),
-    press: (name: string | RegExp) => user.click(screen.getByRole("button", { name })),
-    choose: (name: string, file = photo()) => user.upload(card(name).querySelector<HTMLInputElement>("input[type=file]")!, file),
+    user, card, press, current: () => now(),
+    /** Take one of the training certificates from their list. */
+    pick: async (title: string) => {
+      await press("Training photo");
+      await press(title);
+    },
+    choose: (file = photo()) => user.upload(document.querySelector<HTMLInputElement>("input[type=file]")!, file),
     correction: (name: string) => within(card(/^Confirm/)).getByLabelText<HTMLInputElement>(name),
     status: () => screen.getByRole("status").textContent,
     focus: () => document.activeElement?.id,

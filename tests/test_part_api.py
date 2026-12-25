@@ -67,7 +67,8 @@ def test_the_training_photo_of_the_part_goes_all_the_way_to_the_report(client) -
         post(client, f"{capture}/confirm")
         report = client.get(f"{base}/report", headers=AUTH).json()
         assert report["stage"] == "review_ready" and report["part"]["agent_findings"][0]["value"] == "metal cylinder"
-        assert report["judge"]["open_questions"][0]["sides"] == [
+        questions = {point["subject"]: point["sides"] for point in report["judge"]["open_questions"]}
+        assert questions["part"] == [
             {"who": "Certificate", "value": "BUSHING"}, {"who": "Detector", "value": "metal cylinder"}]
 
 

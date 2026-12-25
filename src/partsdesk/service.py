@@ -11,13 +11,18 @@ import time
 import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
+from itertools import takewhile
 
 from partsdesk.agents.examiner import Examination, Examiner, PartPhotosUnavailable
 from partsdesk.agents.finding import AgentFinding, EvidenceCrop, Subject
-from partsdesk.agents.judge import judge
-from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection,
+from partsdesk.agents.judge import Judgement, judge
+from partsdesk.agents.planner import Situation, count_tries, make_plan
+from partsdesk.agents.reflection import reflect
+from partsdesk.domain import (Capture, CaptureKind, CaptureSource, CaptureStatus, Identifiers, Inspection, Result,
                               RuleRevision, Stage, Visibility)
 from partsdesk.geometry.base import PhotoFacts
+from partsdesk.memory.lessons import lessons
+from partsdesk.memory.recall import recall
 from partsdesk.report import Snapshot
 from partsdesk.rules import evaluate, issuer_request_draft, review_status
 from partsdesk.storage import repository as repo
@@ -42,6 +47,7 @@ SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD
 # "Part confirmed" would read like an approval. The inspector confirms a photo, never the part.
 CONFIRMED = {CaptureKind.TAG: "Tag", CaptureKind.CERTIFICATE: "Certificate", CaptureKind.PART: "Part photo"}
 REJECTED = {**CONFIRMED, CaptureKind.TAG: "Tag reading", CaptureKind.CERTIFICATE: "Certificate reading"}
+ONLY_KIND = {Stage.AWAITING_TAG: CaptureKind.TAG, Stage.AWAITING_CERTIFICATE: CaptureKind.CERTIFICATE}
 
 
 class CorrectionError(ValueError):
@@ -75,6 +81,17 @@ def merge_corrections(raw: Identifiers, corrections: Identifiers | None) -> Iden
     part = _normalize(corrections.part, _PART) if corrections.part else raw.part
     serial = _normalize(corrections.serial, _SERIAL) if corrections.serial else raw.serial
     return Identifiers(part, serial, raw.description)
+
+
+def _unreadable(now: Snapshot, kind: CaptureKind) -> int:
+    """Photos since the last confirmed one that left no record, only an event.
+
+    The event does not say what the photo was of, so it counts only while there is one kind of photo to take.
+    """
+    if ONLY_KIND.get(now.inspection.stage) is not kind:
+        return 0
+    latest = takewhile(lambda event: event.type != "capture_confirmed", reversed(now.events))
+    return sum(event.type == "capture_unreadable" for event in latest)
 
 
 class InspectionService:
@@ -213,8 +230,20 @@ class InspectionService:
         partial = Snapshot(item, rule, captures, findings, repo.list_events(db, inspection_id),
                            review_status(findings), None, None)
         tag, certificate = partial.confirmed(CaptureKind.TAG), partial.confirmed(CaptureKind.CERTIFICATE)
-        return replace(partial, issuer_draft=issuer_request_draft(certificate, rule),
-                       judgement=judge(tag, certificate, rule, partial.confirmed(CaptureKind.PART)))
+        seen_before, pending = recall(db, item, tag), partial.pending()
+        judgement = judge(tag, certificate, rule, partial.confirmed(CaptureKind.PART), seen_before)
+        return replace(partial, issuer_draft=issuer_request_draft(certificate, rule), judgement=judgement,
+                       seen_before=seen_before, hints=reflect(pending, lessons(db)) if pending else (),
+                       plan=make_plan(self._situation(partial, judgement)))
+
+    def _situation(self, now: Snapshot, judgement: Judgement | None) -> Situation:
+        tag, certificate, part = (now.confirmed(kind) for kind in
+                                  (CaptureKind.TAG, CaptureKind.CERTIFICATE, CaptureKind.PART))
+        tries = {kind: count_tries([photo for photo in now.captures if photo.kind is kind], _unreadable(now, kind))
+                 for kind in CaptureKind}
+        return Situation(now.inspection.stage, tag, certificate, part, judgement, tries,
+                         is_in_notice=any(finding.result is Result.IN_SCOPE for finding in now.findings),
+                         reads_part_photos=self.reads_part_photos)
 
     def _refresh(self, db: Connection, inspection_id: str, now: float) -> None:
         captures = repo.list_captures(db, inspection_id)

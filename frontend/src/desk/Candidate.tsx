@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { Capture, Kind } from "../backends/types";
+import type { Capture, Hint, Kind } from "../backends/types";
 import { Action } from "./controls";
 import { Proofs, Strip } from "./Picture";
-import { useSheet } from "./sheet";
+import { useSheet, useSheetState } from "./sheet";
 import { label } from "./words";
 
 const TITLES: Record<Kind, string> = {
@@ -28,12 +28,34 @@ function Correction({ id, name, longest, value, onChange }: CorrectionProps) {
   );
 }
 
+interface ReadingProps {
+  id: string;
+  name: string;
+  value: string | null;
+  subject: string;
+  capture: Capture;
+  hints: Hint[];
+}
+
+/** One number as it was read, the strip of the photo it was read from, and why it may be wrong. */
+function Reading({ id, name, value, subject, capture, hints }: ReadingProps) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{value ?? "Unread"}</dd>
+      <Strip id={id} capture={capture} subject={subject} />
+      {hints.filter((hint) => hint.subject === subject).map(({ text }) => <dd key={text} className="doubt">{text}</dd>)}
+    </div>
+  );
+}
+
 /**
  * The one card that needs the inspector now: a reading that is not confirmed yet.
  * Give it the reading's id as its key. Then a typed correction can never reach another reading.
  */
-export function Candidate({ pending }: { pending: Capture }) {
+export function Candidate({ pending, hints }: { pending: Capture; hints: Hint[] }) {
   const sheet = useSheet();
+  const { photo } = useSheetState();
   const [part, setPart] = useState("");
   const [serial, setSerial] = useState("");
   const isPart = pending.kind === "part";
@@ -44,9 +66,10 @@ export function Candidate({ pending }: { pending: Capture }) {
       <p>{isPart ? PART_PHOTO_NOTE : pending.reason}</p>
       {isPart ? <Proofs id="candidate-proofs" capture={pending} /> : (
         <>
+          {photo?.captureId === pending.id && <img className="own-photo" src={photo.address} alt={`The ${pending.kind} that was read`} />}
           <dl className="fields">
-            <div><dt>Part number</dt><dd>{pending.raw.part ?? "Unread"}</dd><Strip id="part-strip" capture={pending} subject="part_number" /></div>
-            <div><dt>Serial number</dt><dd>{pending.raw.serial ?? "Unread"}</dd><Strip id="serial-strip" capture={pending} subject="serial_number" /></div>
+            <Reading id="part-strip" name="Part number" value={pending.raw.part} subject="part_number" capture={pending} hints={hints} />
+            <Reading id="serial-strip" name="Serial number" value={pending.raw.serial} subject="serial_number" capture={pending} hints={hints} />
           </dl>
           <details className="fold" id="corrections">
             <summary>Correct a value before confirming</summary>
@@ -60,7 +83,7 @@ export function Candidate({ pending }: { pending: Capture }) {
       )}
       <div className="buttons">
         <Action id="confirm" onPress={() => sheet.confirm(pending.id, corrections)}>Confirm</Action>
-        <Action id="retake" quiet onPress={() => sheet.retake(pending.id)}>Retake</Action>
+        <Action id="retake" quiet onPress={() => sheet.retake(pending)}>Retake</Action>
       </div>
     </section>
   );

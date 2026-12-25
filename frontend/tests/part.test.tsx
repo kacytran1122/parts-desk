@@ -2,7 +2,7 @@
 import { act, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Backend } from "../src/backends/types";
-import { answers, openWorksheet } from "./page";
+import { answers, openWorksheet, storage } from "./page";
 
 const LOST = /could not be loaded/;
 
@@ -10,15 +10,21 @@ const LOST = /could not be loaded/;
 async function openAt(step: keyof typeof answers, changes: Partial<Backend> = {}) {
   const asked: string[] = [];
   const page = await openWorksheet({
-    open: async () => answers[step], load: async () => answers[step], whyNoPartPhotos: async () => "",
+    load: async () => answers[step], memory: () => storage(["parts-desk-2-case", answers[step].id]), whyNoPartPhotos: async () => "",
     takeSample: async (_, name) => answers[name === "part" ? "part_waiting" : "certificate_waiting"],
     upload: async (_, kind) => answers[`${kind}_waiting`],
     confirm: async () => answers.part_confirmed, retake: async () => answers.certificate_confirmed,
     crop: async (_, _capture, subject) => { asked.push(subject ?? "main"); return new Blob([]); },
     ...changes,
   });
-  await page.press("New inspection");
-  return { ...page, asked };
+  return {
+    ...page, asked,
+    /** Open the camera for the part, and take the training photo of it. */
+    samplePart: async (opener = "Scan the part") => {
+      await page.press(opener);
+      await page.press("Training photo");
+    },
+  };
 }
 
 type Page = Awaited<ReturnType<typeof openAt>>;
@@ -33,29 +39,46 @@ const pictureIn = (element: Element) => element.querySelector("img")!;
 const listed = (page: Page, title: string) =>
   [...within(page.card("Before you decide")).getByRole("heading", { name: title }).parentElement!.querySelectorAll("li")];
 
-test("a photo of the part can be added once both papers are confirmed", async () => {
-  const page = await openAt("opened");
-  expect(button("Use training photo").disabled && button("Upload part photo").disabled).toBe(true);
-  expect(page.card(PART).textContent).toMatch(/Confirm both papers first/);
-  expect(page.card(PART).querySelector("svg"), "the drawing waits until a photo can be taken").toBeNull();
+test.each(["opened", "tag_confirmed"] as const)("the part comes after the papers: %s", async (step) => {
+  await openAt(step);
+  expect(screen.queryByRole("button", { name: "Scan the part" })).toBeNull();
 });
 
-test("the card then says how to take the photo", async () => {
+test("with both papers confirmed, a card says how to photograph the part, and opens the camera for it", async () => {
   const page = await openAt("certificate_confirmed");
-  expect(button("Use training photo").disabled || button("Upload part photo").disabled).toBe(false);
   expect(page.card(PART).textContent).toMatch(/Lay the tag flat beside the part/);
   expect(page.card(PART).querySelector("svg")).not.toBeNull();
+  await page.press("Scan the part");
+  expect(page.card("Scan the part").textContent).toMatch(/Lay the tag flat beside it/);
+  expect(page.focus()).toBe("camera-title");
+  await page.press("Back to the results");
+  expect(screen.queryByRole("region", { name: "Scan the part" })).toBeNull();
+  expect(page.focus()).toBe("review");
 });
 
-test("where part photos cannot be checked, the card says why and stays closed", async () => {
-  const page = await openAt("certificate_confirmed", { whyNoPartPhotos: async () => "This server has no part model." });
-  expect(page.card(PART).textContent).toContain("This server has no part model.");
-  expect(page.card(PART).querySelectorAll("svg, button")).toHaveLength(0);
+test("a closed inspection offers no camera, even when it was open for the part", async () => {
+  const page = await openAt("certificate_confirmed", { close: async () => ({ ...answers.certificate_confirmed, stage: "closed" }) });
+  await page.press("Scan the part");
+  await page.press("Close inspection");
+  expect(screen.queryAllByRole("button", { name: /^Scan/ })).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Scan the part" })).toBeNull();
+});
+
+test("where part photos cannot be checked, the page says why and offers none", async () => {
+  await openAt("certificate_confirmed", { whyNoPartPhotos: async () => "This server has no part model." });
+  expect(screen.getByText("This server has no part model.")).toBeDefined();
+  expect(screen.queryByRole("region", { name: PART })).toBeNull();
+});
+
+test("a part photo stays on the page when the server has lost its part model, but no new one is offered", async () => {
+  const page = await openAt("part_confirmed", { whyNoPartPhotos: async () => "This server has no part model." });
+  expect(proofs(page, PART).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /^Scan the part/ })).toBeNull();
 });
 
 test("the inspector sees every picture of the part photo before confirming it", async () => {
   const page = await openAt("certificate_confirmed");
-  await page.press("Use training photo");
+  await page.samplePart();
   const [part, plate, tag, size] = texts(proofs(page, WAITING));
   expect(part).toMatch(/metal cylinder.*The name is only a hint\..*YOLOE-26, score 60%/);
   expect(plate).toMatch(/Data plate.*Its text was not read\./);
@@ -71,7 +94,8 @@ test("the inspector sees every picture of the part photo before confirming it", 
 test("a confirmed part photo keeps its pictures, and they are not loaded again", async () => {
   const page = await openAt("certificate_confirmed");
   const ofTheCertificate = button("Enlarge: Issuer's section");
-  await page.choose(PART);
+  await page.press("Scan the part");
+  await page.choose();
   expect(button("Enlarge: Issuer's section"), "a picture that stays is not built again, so it keeps the focus").toBe(ofTheCertificate);
   const waiting = proofs(page, WAITING);
   const shown = [texts(waiting), waiting.map((card) => pictureIn(card).src), page.asked.length];
@@ -84,7 +108,7 @@ test("a confirmed part photo keeps its pictures, and they are not loaded again",
 
 test("a certificate's values stand beside the strips of the photo they were read from", async () => {
   const page = await openAt("tag_confirmed");
-  await page.press("Analyze photo");
+  await page.pick("Different serial");
   expect(page.value("Confirm certificate reading", "Serial number")).toBe("00428");
   for (const name of ["Part number", "Serial number"]) {
     expect(button(`Enlarge: ${name}`).parentElement?.textContent).toMatch(/RapidOCR, score \d\d%/);
@@ -98,31 +122,31 @@ test("the judge's list shows both sides and marks only the digits that differ", 
   const page = await openAt("certificate_confirmed");
   expect(page.card("Before you decide").textContent).toMatch(/1 disagreement and 1 open question/);
   const [point] = listed(page, "Does not fit");
-  expect(point!.textContent).toMatch(/different serial numbers\.Part tag00482Certificate00428$/);
+  expect(point!.textContent).toMatch(/different serial numbers\.Part tag00482Certificate00428A critical part has/);
   expect(marks(point!)).toEqual(["82", "28"]);
   expect(listed(page, "Still open")[0]!.textContent).toMatch(/No photo of the part itself is confirmed/);
 });
 
 test("names are never compared letter by letter, even when they are equally long", async () => {
   const page = await openAt("part_confirmed");
-  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)Detectormetal cylinder$/);
+  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)Detectormetal cylinderBlock 7 was too short/);
   const judge = answers.part_confirmed.judge!;
   const [first] = judge.open_questions;
   const sides = first!.sides.map((side, place) => ({ ...side, value: place ? "WASHERS" : "BUSHING" }));
   const equallyLong = { ...answers.part_confirmed, id: "another", judge: { ...judge, open_questions: [{ ...first!, sides }] } };
   document.body.replaceChildren();
-  const other = await openAt("part_confirmed", { open: async () => equallyLong });
+  const other = await openAt("part_confirmed", { load: async () => equallyLong });
   const [question] = listed(other, "Still open");
   expect(question!.textContent).toMatch(/BUSHING.*WASHERS/);
   expect(marks(question!)).toEqual([]);
 });
 
-test("after the part photo comes the judge's list, and after a retake the part's own card", async () => {
+test("after the part photo comes the judge's list, and after a retake the camera again", async () => {
   const page = await openAt("certificate_confirmed");
-  await page.press("Use training photo");
+  await page.samplePart();
   await page.press("Retake");
-  expect(page.focus()).toBe("part-title");
-  await page.press("Use training photo");
+  expect(page.focus()).toBe("camera-title");
+  await page.press("Training photo");
   await page.press("Confirm");
   expect(page.focus()).toBe("judge-title");
 });
@@ -130,7 +154,7 @@ test("after the part photo comes the judge's list, and after a retake the part's
 test("the pictures of a photo are freed when it leaves the page, and only then", async () => {
   const freed = vi.spyOn(URL, "revokeObjectURL");
   const page = await openAt("certificate_confirmed");
-  await page.press("Use training photo");
+  await page.samplePart();
   expect(freed).not.toHaveBeenCalled();
   const ofThePart = proofs(page, WAITING).map((card) => pictureIn(card).src);
   await page.press("Retake");
@@ -146,7 +170,7 @@ test("a picture that arrives late never stands beside a newer photo", async () =
     crop: (_, captureId) => (captureId === answers.part_confirmed.part!.id ? late.promise : Promise.resolve(new Blob([]))),
     takeSample: async () => newer,
   });
-  await page.press("Use training photo");
+  await page.samplePart("Scan the part again");
   const pictures = () => proofs(page, PART).map((card) => pictureIn(card).src);
   const ofTheNewerPhoto = pictures();
   expect(new Set(ofTheNewerPhoto).size).toBe(4);
@@ -161,7 +185,8 @@ test("the issuer's section on the page is never the one of an older certificate 
   const page = await openAt("certificate_confirmed", {
     crop: (_, captureId) => (captureId === "newer" ? Promise.resolve(new Blob([])) : late.promise), takeSample: async () => newer,
   });
-  await page.press("Analyze photo");
+  await page.press("Scan the certificate again");
+  await page.pick("Different serial");
   const section = () => pictureIn(button("Enlarge: Issuer's section")).src;
   const ofTheNewerPhoto = section();
   expect(ofTheNewerPhoto).toMatch(/^blob:/);
@@ -174,7 +199,7 @@ test("a picture that fails after its photo has left the page is no longer a prob
   const page = await openAt("certificate_confirmed", {
     crop: (_, captureId) => (captureId === answers.part_waiting.pending!.id ? late.promise : Promise.resolve(new Blob([]))),
   });
-  await page.press("Use training photo");
+  await page.samplePart();
   await page.press("Retake");
   await act(async () => late.reject(new Error("offline")));
   expect(page.status()).toBe("");
@@ -187,7 +212,7 @@ test.each(["opened", "tag_confirmed"] as const)("without two confirmed papers th
 
 test("a picture opens large and closes again", async () => {
   const page = await openAt("certificate_confirmed");
-  await page.press("Use training photo");
+  await page.samplePart();
   await page.press("Enlarge: Data plate");
   const dialog = within(screen.getByRole("dialog", { name: "Data plate" }));
   expect(dialog.getByRole<HTMLImageElement>("img", { name: /data plate/i }).src).toMatch(/^blob:/);
@@ -198,7 +223,7 @@ test("a picture opens large and closes again", async () => {
 
 test("a click in Safari, which moves no focus, still leads back to the picture", async () => {
   const page = await openAt("certificate_confirmed");
-  await page.press("Use training photo");
+  await page.samplePart();
   button("Export evidence report").focus();
   button("Enlarge: Data plate").click(); // unlike a real press, this moves no focus either
   await page.user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
@@ -207,7 +232,7 @@ test("a click in Safari, which moves no focus, still leads back to the picture",
 
 test.each([[1044, 81, true], [453, 475, false]])("a picture of %i by %i opens as a strip: %s", async (naturalWidth, naturalHeight, isStrip) => {
   const page = await openAt("tag_confirmed");
-  await page.press("Analyze photo");
+  await page.pick("Different serial");
   const image = pictureIn(button("Enlarge: Part number"));
   Object.defineProperties(image, { naturalWidth: { value: naturalWidth }, naturalHeight: { value: naturalHeight } });
   await page.press("Enlarge: Part number");
@@ -219,7 +244,7 @@ test("a picture that did not arrive can be asked for again, and the reading can 
   const page = await openAt("certificate_confirmed", {
     crop: async () => { if (failing) throw new Error("offline"); return new Blob([]); },
   });
-  await page.press("Use training photo");
+  await page.samplePart();
   expect(texts(proofs(page, WAITING))[0]).toMatch(LOST);
   expect(page.status()).toBe("A picture could not be loaded. Press it to try again.");
   failing = false;
@@ -233,7 +258,7 @@ test("a picture that did not arrive can be asked for again, and the reading can 
 
 test("every label and every description on a full worksheet points to something that is there", async () => {
   const page = await openAt("certificate_confirmed");
-  for (const name of ["Use training photo", "Confirm"]) {
+  for (const name of ["Scan the part", "Training photo", "Confirm"]) {
     await page.press(name);
     const ids = [...document.querySelectorAll("[id]")].map(({ id }) => id);
     expect(ids.length, "no id is used twice").toBe(new Set(ids).size);

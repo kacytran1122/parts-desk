@@ -23,12 +23,28 @@ HTMLDialogElement.prototype.close = function close() {
   this.dispatchEvent(new Event("close"));
 };
 
+// A video starts without sound when its page says so.
+Object.defineProperty(HTMLMediaElement.prototype, "muted", {
+  get(this: HTMLMediaElement) { return this.defaultMuted; },
+  set(this: HTMLMediaElement, isMuted: boolean) { this.defaultMuted = isMuted; },
+});
+
+// A button opens and closes the list that it names.
+document.addEventListener("click", ({ target }) => {
+  const button = (target as Element).closest("button[popovertarget]");
+  const list = document.getElementById(button?.getAttribute("popovertarget") ?? "");
+  if (!button || !list) return;
+  const isClosing = button.getAttribute("popovertargetaction") === "hide" || list.style.display === "block";
+  list.style.display = isClosing ? "" : "block";
+});
+
 // React reports its problems on the console only. Here each of them fails the test.
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(navigator, "mediaDevices"); // see camera.ts
   expect(takeProblems()).toEqual([]);
 });
 

@@ -1,14 +1,18 @@
 // Where the inspection is, what was found, and what happened so far.
 import type { Inspection } from "../backends/types";
+import { Action } from "./controls";
+import { WholePlan } from "./Plan";
+import { useSheet, useSheetState } from "./sheet";
 import { label, STEP_OF_STAGE, tone } from "./words";
+import { nextTask } from "./worksheet";
 
 const STEPS = ["Tag", "Certificate", "Review"];
 const CHECKS = [
   ["identifier_agreement", "Part and serial"], ["issuer_template", "Issuer template"], ["faa_notice_scope", "FAA notice scope"],
 ] as const;
 
-export function Progress({ inspection }: { inspection: Inspection }) {
-  const current = STEP_OF_STAGE[inspection.stage];
+export function Progress({ inspection }: { inspection: Inspection | null }) {
+  const current = STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
   return (
     <ol className="stepper" id="steps" aria-label="Inspection progress">
       {STEPS.map((name, step) => (
@@ -18,15 +22,19 @@ export function Progress({ inspection }: { inspection: Inspection }) {
   );
 }
 
-/** The state of the case in one look. */
-export function Summary({ inspection: { id, stage, findings, review_status: status } }: { inspection: Inspection }) {
+/** The state of the case in one look, and what the inspector can do with it. */
+export function Summary({ inspection: { id, stage, findings, plan, review_status: status } }: { inspection: Inspection }) {
+  const sheet = useSheet();
+  const { earlier } = useSheetState();
+  const next = nextTask(plan);
+  const photo = stage === "review_ready" ? next?.photo : null; // before that, the camera is open anyway
   const resultOf = (check: string) => findings.find((finding) => finding.check === check)?.result ?? "awaiting_evidence";
   return (
     <section className="summary" aria-labelledby="review">
       <div className="verdict">
         <p className="eyebrow">{`Case ${id}`}</p>
         <h2 id="review" tabIndex={-1} aria-describedby="stage">{label(status)}</h2>
-        <p className="sub" id="stage">{label(stage)}</p>
+        <p className="sub" id="stage">{next ? <><b>{`Next: ${next.title}.`}</b> {next.reason}</> : label(stage)}</p>
       </div>
       <dl className="findings">
         {CHECKS.map(([check, name]) => (
@@ -36,6 +44,14 @@ export function Summary({ inspection: { id, stage, findings, review_status: stat
           </div>
         ))}
       </dl>
+      {plan && <WholePlan plan={plan} />}
+      <div className="buttons">
+        {photo && <Action id="next" onPress={() => sheet.photograph(photo)}>Open the camera</Action>}
+        {earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>{`Back to case ${earlier.id}`}</Action>}
+        <Action id="new" quiet={Boolean(photo)} onPress={sheet.startOver}>New inspection</Action>
+        <Action id="export" quiet onPress={sheet.exportReport}>Export evidence report</Action>
+        <Action id="close" quiet disabled={stage === "closed"} onPress={sheet.close}>Close inspection</Action>
+      </div>
     </section>
   );
 }

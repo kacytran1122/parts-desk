@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from partsdesk.agents.finding import Agent, AgentFinding, EvidenceCrop, Subject
-from partsdesk.vision.certificate import BlockReading, CertificateReading
+from partsdesk.vision.certificate import (PART_LINE, SERIAL_LINE, BlockReading, CertificateReading,
+                                          read_again)
 from partsdesk.vision.ocr import READER
+
+SECOND_READER = f"{READER}, more contrast"
 
 
 def _finding(subject: Subject, block: BlockReading, claim: str, unread: str) -> AgentFinding:
@@ -25,3 +28,19 @@ def report(reading: CertificateReading) -> tuple[AgentFinding, ...]:
         _finding(Subject.SERIAL_NUMBER, serial, f"Block 10 of the certificate reads serial number {serial.text}.",
                  "Block 10 of the certificate (serial number) could not be read."),
     )
+
+
+def _second(subject: Subject, number: int, block: BlockReading, pattern: str) -> AgentFinding:
+    again = read_again(block, pattern)
+    # Both patterns allow only letters and digits, so the value is safe to repeat.
+    claim = (f"A second reading of block {number} gave nothing." if again is None else
+             f"A second reading of block {number} gives {again} {'too' if again == block.text else 'instead'}.")
+    return AgentFinding(Agent.PAPER, subject, claim, SECOND_READER, again)
+
+
+def check_again(reading: CertificateReading) -> tuple[AgentFinding, ...]:
+    """The two numbers a second time. This can only cast doubt on the first reading, never replace it."""
+    if reading.blocks is None:
+        return ()
+    return (_second(Subject.PART_NUMBER_AGAIN, 8, reading.blocks.part, PART_LINE),
+            _second(Subject.SERIAL_NUMBER_AGAIN, 10, reading.blocks.serial, SERIAL_LINE))

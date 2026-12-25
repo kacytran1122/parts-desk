@@ -175,9 +175,10 @@ def test_index_has_security_headers(tmp_path: Path) -> None:
         assert page.status_code == 200 and "Parts Desk" in page.text
         assert "default-src 'self'" in page.headers["content-security-policy"]
         assert page.headers["x-frame-options"] == "DENY"
+        assert page.headers["permissions-policy"].startswith("camera=(self), microphone=()"), "only our page may"
 
 
-@pytest.mark.parametrize(("path", "heading"), [("/", "Does the paper"), ("/desk", "Check the tag")])
+@pytest.mark.parametrize(("path", "heading"), [("/", "Does the paper"), ("/desk", "Scan the tag")])
 def test_landing_page_and_worksheet_open_without_a_token(tmp_path: Path, path: str, heading: str) -> None:
     client, _ = make_client(tmp_path)
     with client:
@@ -212,6 +213,8 @@ def test_agent_findings_and_the_judge_are_in_the_worksheet_and_the_report(tmp_pa
         post(client, f"{capture}/confirm")
         report = client.get(f"/api/inspections/{key}/report", headers=AUTH).json()
         assert report["judge"]["decision"] == "human_review" and "inspector" in report["judge"]["summary"]
-        assert report["judge"]["disagreements"][0] == {
+        point = report["judge"]["disagreements"][0]
+        assert point.pop("reference")["source"] == "14 CFR 45.15(c)"
+        assert point == {
             "subject": "serial_number", "statement": "The part tag and the certificate give different serial numbers.",
             "sides": [{"who": "Part tag", "value": "00482"}, {"who": "Certificate", "value": "00428"}]}

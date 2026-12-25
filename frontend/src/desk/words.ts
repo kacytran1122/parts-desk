@@ -23,15 +23,16 @@ const SUBJECTS: Record<string, string> = {
   data_plate: "Data plate", part_tag: "Tag beside it", unread_codes: "Unread codes", size: "Rough size",
 };
 
+/** A time from the server as the clock of the person who reads it shows it. Only the browser knows their time zone. */
+export const clock = (seconds: number): string =>
+  new Date(seconds * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+
 export const label = (value: string | null | undefined): string => (value ? LABELS[value] ?? value : NOTHING_YET);
 export const nameOf = (subject: string): string => SUBJECTS[subject] ?? subject;
 export const tone = (value: string): string =>
   WARN.has(value) ? "warn" : GOOD.has(value) ? "good" : NOTABLE.has(value) ? "info" : "wait";
 
-// What each stage is good for. The server decides what is allowed; this only guides the eye.
+/** The step that each stage belongs to. */
 export const STEP_OF_STAGE: Record<Stage, number> = {
   awaiting_tag: 0, confirming_tag: 0, awaiting_certificate: 1, confirming_certificate: 1, review_ready: 2, confirming_part: 2, closed: 3,
 };
-export const takesTag = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 0;
-export const takesCertificate = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 1 || stage === "review_ready";
-export const takesPart = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 2;

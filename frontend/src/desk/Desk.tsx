@@ -1,4 +1,4 @@
-// The inspection worksheet. The backend decides where its cases are kept.
+// The inspection worksheet. The camera comes first, and the results follow. The backend decides where cases are kept.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Backend, Inspection } from "../backends/types";
 import { Navbar } from "../shared/Navbar";
@@ -7,14 +7,16 @@ import { Action } from "./controls";
 import { EnlargeContext, Enlarged, type Enlargement } from "./Enlarged";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Evidence } from "./Evidence";
+import { Finder } from "./Finder";
 import { leadTo } from "./guide";
 import { Judge } from "./Judge";
 import { History, Progress, Summary } from "./Overview";
 import { CertificateCard, TagCard } from "./Papers";
 import { PartCard } from "./PartCard";
+import { Rehearse } from "./Rehearse";
 import { SheetContext, useSheet, useSheetState } from "./sheet";
-import { Welcome } from "./Welcome";
-import { Worksheet } from "./worksheet";
+import { STEP_OF_STAGE } from "./words";
+import { subjectOf, Worksheet } from "./worksheet";
 
 function Access() {
   const sheet = useSheet();
@@ -29,60 +31,92 @@ function Access() {
   return (
     <details className="access">
       <summary>Inspector access</summary>
+      <p>This server reads photos only for people who have its token.</p>
       <label htmlFor="token">Operator token</label>
       <input id="token" ref={field} type="password" autoComplete="off" onInput={(event) => sheet.signIn(event.currentTarget.value.trim())} />
     </details>
   );
 }
 
-/** Messages. While an action runs, its button shows that, and only a screen reader hears it from here. */
-function Status() {
-  const { message, working } = useSheetState();
-  return <p id="status" className="status" role="status" aria-live="polite" data-working={working !== null || undefined}>{message}</p>;
+/** Messages. Where the page already shows them, only a screen reader hears them from here. */
+function Status({ isCameraOpen }: { isCameraOpen: boolean }) {
+  const { isAboutPhoto, message, working } = useSheetState();
+  const isUnseen = (isCameraOpen && isAboutPhoto) || working !== null;
+  return <p id="status" className={isUnseen ? "unseen" : "status"} role="status" aria-live="polite">{message}</p>;
 }
 
-function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
-  const { next, working } = useSheetState();
-  useLayoutEffect(() => {
-    if (next) leadTo(next.place);
-  }, [next]);
-  const { pending, judge } = inspection;
+/** Before a certificate is confirmed, only a photo of one that could not be used is worth a look. */
+const hasResults = ({ certificate, latest_certificate_attempt: attempt, pending, stage }: Inspection) =>
+  Boolean(certificate) || stage === "closed" || (attempt && attempt.id !== pending?.id);
+
+function Results({ inspection }: { inspection: Inspection }) {
+  const { noPartPhotos } = useSheetState();
+  const { certificate, judge, part, stage, tag } = inspection;
   return (
-    <section id="desk" aria-busy={working !== null || undefined}>
-      <Progress inspection={inspection} />
+    <>
       <Summary inspection={inspection} />
-      {pending && <Candidate key={pending.id} pending={pending} />}
       {judge && <Judge judge={judge} />}
+      {(part || (certificate && !noPartPhotos)) && <PartCard inspection={inspection} />}
       <div className="grid">
         <div className="column">
-          <TagCard inspection={inspection} />
-          <CertificateCard inspection={inspection} />
+          {tag && <TagCard tag={tag} />}
+          {certificate && <CertificateCard certificate={certificate} stage={stage} />}
+          {noPartPhotos && <p className="sub">{noPartPhotos}</p>}
         </div>
         <Evidence inspection={inspection} />
       </div>
-      <PartCard inspection={inspection} />
       <History inspection={inspection} />
-    </section>
+    </>
+  );
+}
+
+function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
+  const { hints = [], pending, stage, tag } = inspection;
+  if (!(stage in STEP_OF_STAGE)) throw new Error("The answer was no inspection."); // the boundary around this says so
+  return (
+    <>
+      {pending && <Candidate key={pending.id} pending={pending} hints={hints} />}
+      {hasResults(inspection) ? <Results inspection={inspection} /> : tag && <TagCard tag={tag} />}
+    </>
+  );
+}
+
+/** What holds in every step. The results have buttons of their own, so there it needs none. */
+function Foot({ notice }: { notice: string }) {
+  const sheet = useSheet();
+  const { earlier, inspection } = useSheetState();
+  const isWithoutResults = !inspection || !hasResults(inspection);
+  return (
+    <div className="desk-foot">
+      <div>
+        <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button, not before.</p>
+        {notice && <p className="sub">{notice}</p>}
+      </div>
+      {isWithoutResults && earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Open the last inspection</Action>}
+      {isWithoutResults && inspection && <Action id="new" quiet onPress={sheet.startOver}>New inspection</Action>}
+    </div>
   );
 }
 
 function Page({ needsToken, notice }: Pick<Backend, "needsToken" | "notice">) {
-  const sheet = useSheet();
-  const { inspection } = useSheetState();
+  const state = useSheetState();
+  const { inspection, next, working } = state;
+  const subject = subjectOf(state);
+  useLayoutEffect(() => {
+    if (next) leadTo(next.place);
+  }, [next]);
   return (
     <main id="main" className="wrap">
-      <section className="desk-head">
-        <div>
-          <p className="eyebrow">Inspection worksheet</p>
-          <h1>Check the tag, <span>then the paper</span></h1>
-          <p className="lead">Confirm what was read from each photo. Every finding stands on its own evidence, and you make the call.</p>
-        </div>
-        <Action id="new" onPress={sheet.open}>New inspection</Action>
-      </section>
-      {notice && <p className="sub">{notice}</p>}
-      {needsToken && <Access />}
-      <Status />
-      {inspection ? <ErrorBoundary key={inspection.id}><CaseOnTheDesk inspection={inspection} /></ErrorBoundary> : <Welcome />}
+      <h1 className="unseen">Inspection worksheet</h1>
+      <Status isCameraOpen={subject !== null} />
+      <div id="desk" aria-busy={working !== null || undefined}>
+        <Progress inspection={inspection} />
+        <Finder subject={subject} />
+        {inspection && <ErrorBoundary key={inspection.id}><CaseOnTheDesk inspection={inspection} /></ErrorBoundary>}
+        <Foot notice={notice} />
+        {needsToken && <Access />}
+        {!inspection && <Rehearse />}
+      </div>
     </main>
   );
 }

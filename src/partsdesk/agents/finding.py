@@ -15,8 +15,11 @@ class Agent(StrEnum):
 
 class Subject(StrEnum):
     DESCRIPTION = "description"
+    UNCLEAR_DESCRIPTION = "unclear_description"  # it may only be a misreading
     PART_NUMBER = "part_number"
     SERIAL_NUMBER = "serial_number"
+    PART_NUMBER_AGAIN = "part_number_again"  # the same two numbers, read a second time
+    SERIAL_NUMBER_AGAIN = "serial_number_again"
     ISSUER_FOOTER = "issuer_footer"
     PART = "part"
     OTHER_PARTS = "other_parts"
@@ -24,6 +27,10 @@ class Subject(StrEnum):
     PART_TAG = "part_tag"  # the tag lying beside the part in its photo
     UNREAD_CODES = "unread_codes"  # codes in that photo that could not be read
     SIZE = "size"  # rough, and never compared with anything
+    SEEN_BEFORE = "seen_before"  # an earlier inspection of the same part
+
+
+SECOND_READING = {Subject.PART_NUMBER: Subject.PART_NUMBER_AGAIN, Subject.SERIAL_NUMBER: Subject.SERIAL_NUMBER_AGAIN}
 
 
 @dataclass(frozen=True)

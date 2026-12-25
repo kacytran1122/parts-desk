@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_RULES = ROOT / "frontend/src/backends/cases.ts"  # Node.js runs TypeScript as it is
 PART, SERIAL = "1856M94P01", "00482"
 # The public demo has no accounts, checks no part photos and has no agents that a judge could compare.
-SERVER_ONLY = {"operator", "training_case", "part", "judge"}
+# It keeps nothing, so it also has no memory to plan with or to learn from.
+SERVER_ONLY = {"operator", "training_case", "part", "judge", "plan", "hints", "seen_before"}
 _colors = count()
 
 

@@ -6,7 +6,7 @@ It is a training tool with fictional records. It never approves a part. It colle
 
 **[Try the demo in your browser](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)**, without signing in. It checks the two papers.
 
-[What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
+[What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [The six layers](#the-six-layers) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
 
 ## What it checks
 
@@ -24,6 +24,8 @@ Every reading waits until the inspector confirms it, corrects it or asks for ano
 
 At the end, the judge lists every disagreement and every open question. It has only one possible decision: *human review*. The report holds the evidence, what was read and what was confirmed, the three checks and the whole history. When the issuer's section is missing, it also holds a draft request to the issuer. Parts Desk never sends it.
 
+The app also plans, remembers and doubts itself. It says what to do next and why, it notices when the same part was here before, and it points at numbers that it may have misread. None of this can change a value or a check. [The six layers](#the-six-layers) shows how it fits together.
+
 ## Try it
 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js](https://nodejs.org) 22.22.2 or newer, but no account and no key. The second line builds the pages. Repeat it only after a change to them.
@@ -34,13 +36,15 @@ uv sync --locked
 uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-Open <http://127.0.0.1:8000> and choose **Open the worksheet**. On your own computer, it works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
+Open <http://127.0.0.1:8000> and choose **Open the worksheet**. It starts with the camera, and your browser asks whether the page may use it. On your own computer, the app works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
 
 ### Demo in two minutes
 
-1. **New inspection**, then **Read training QR**. The tag reads `1856M94P01` / `00482` and waits in **Confirm tag reading**. Nothing counts until you press **Confirm**.
-2. Choose **Matching serial · section missing**, then **Analyze photo**, then **Confirm**.
-3. Result: **IDs match**, **Issuer verification needed**, **Part named in notice**. Open the crop of the blank section, the read text and the SHA-256 hashes, and the **Draft issuer verification request**.
+This works without paper and without a camera, because the page has training photos.
+
+1. Under **Scan the tag**, press **Training photo**. The tag reads `1856M94P01` / `00482` and waits in **Confirm tag reading**. Nothing counts until you press **Confirm**.
+2. Now the camera looks for the certificate. Press **Training photo**, pick **Matching serial · section missing**, then **Confirm**.
+3. Result: **IDs match**, **Issuer verification needed**, **Part named in notice**. The line **Next** says what to do now and why, and **Plan** opens all the steps. Open the crop of the blank section, the read text and the SHA-256 hashes, and the **Draft issuer verification request**.
 4. **Export evidence report** downloads the whole record as JSON.
 
 The other training photos show harder cases:
@@ -54,7 +58,17 @@ The other training photos show harder cases:
 
 **Correct a value before confirming** fixes a misread. The report keeps what was read beside what was confirmed. **Retake** rejects a reading and deletes its crop. While a new certificate waits for confirmation, the summary still shows the last confirmed one.
 
-To rehearse with a real camera, print the pictures in [static/fixtures/](src/partsdesk/static/fixtures/) and use the upload buttons. Keep all four corner marks and the footer in the photo. `uv run python scripts/make_fixtures.py` draws the pictures again.
+To see the memory at work, do a second inspection with the same tag. The list **Before you decide** then says that this part was here before, and opens the earlier inspection. If you corrected a character on the first certificate, the next number with that character gets a hint.
+
+### With the camera
+
+1. Print the [practice tag](src/partsdesk/static/fixtures/tag.png) and a [certificate](src/partsdesk/static/fixtures/missing.png), or open them on a second screen. More are in [static/fixtures/](src/partsdesk/static/fixtures/), and `uv run python scripts/make_fixtures.py` draws them again.
+2. Hold the tag inside the frame, press the round button and confirm the reading.
+3. Do the same with the certificate. Keep all four corner marks and the footer inside the frame.
+
+The live picture stays in your browser. Only the photo that you take goes to the server. **Choose a photo** sends a JPEG or PNG file instead.
+
+Browsers only allow the live camera on the computer that runs the app, or on a page with `https`, as every server from [Deploy](#deploy) has. On any other address, the two other buttons still work.
 
 ### With a photo of the part
 
@@ -71,7 +85,7 @@ PARTS_DESK_PART_MODEL=data/part-model.onnx PARTS_DESK_QR_WIDTH_MM=35 \
   uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-Once both papers are confirmed, the card **Photo of the part** opens on the worksheet. Choose **Use training photo**, or **Upload part photo** for your own. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
+Once both papers are confirmed, the results have a card **Photo of the part**. Press **Scan the part** to open the camera again. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
 
 For a good photo:
 
@@ -95,12 +109,19 @@ flowchart LR
     inputs -->|certificate| papers["paper agent<br/>issuer agent"]
     inputs -->|part| part["part agent<br/>detector, size estimator"]
     qr --> inspector{{"Inspector confirms,<br/>corrects or retakes"}}
-    papers --> inspector
+    papers --> reflection["reflection<br/>where the reading may be wrong"]
+    reflection --> inspector
     part --> inspector
     inspector --> rules[Three checks]
     inspector --> judge["judge<br/>disagreements, open questions"]
+    inspector -->|corrections, confirmed numbers| memory[("memory<br/>earlier inspections,<br/>lessons, official texts")]
+    memory --> reflection
+    memory --> judge
+    judge --> planner["planner<br/>what comes next, and why"]
+    planner -.->|another photo| photo
     rules --> report([Report for human review])
     judge --> report
+    planner --> report
 ```
 
 | Folder | Job |
@@ -108,7 +129,8 @@ flowchart LR
 | [inputs/](src/partsdesk/inputs/) | Accepts a photo with optional camera data and checks both. Also hands out the training photos. |
 | [vision/](src/partsdesk/vision/) | Reads QR codes, text (RapidOCR) and the issuer's footer. Finds parts and data plates (YOLOE-26). |
 | [geometry/](src/partsdesk/geometry/) | Estimates a rough size. One interface, two methods. |
-| [agents/](src/partsdesk/agents/) | Turn what was seen into findings, and compare them. |
+| [agents/](src/partsdesk/agents/) | Turn what was seen into findings, compare them, and plan the next step. |
+| [memory/](src/partsdesk/memory/) | Finds earlier inspections of the same part, learns from corrections, and holds a small library of official texts. |
 | [storage/](src/partsdesk/storage/) | Keeps inspections and photos, in SQLite and private files or in Postgres. |
 | [api/](src/partsdesk/api/) | The web API: sign-in, limits, routes. [demo.py](src/partsdesk/api/demo.py) is the public demo, without a sign-in. |
 | [static/fixtures/](src/partsdesk/static/fixtures/) | The training photos. |
@@ -121,12 +143,36 @@ flowchart LR
 | [paper_agent.py](src/partsdesk/agents/paper_agent.py) | Reads blocks 7, 8 and 10 of the certificate |
 | [issuer_agent.py](src/partsdesk/agents/issuer_agent.py) | Compares the footer with the issuer's template |
 | [part_agent.py](src/partsdesk/agents/part_agent.py) | Finds the part and its data plate, reads the tag beside it, reports a rough size |
+| [reflection.py](src/partsdesk/agents/reflection.py) | Doubts the numbers that were read, before the inspector confirms them |
 | [judge.py](src/partsdesk/agents/judge.py) | Lists disagreements and open questions, and always asks for human review |
+| [planner.py](src/partsdesk/agents/planner.py) | Breaks the inspection into steps, and says which one comes next and why |
 | [redteam_agent.py](src/partsdesk/agents/redteam_agent.py) | For tests only: plants a wrong serial number, a cropped footer or a printed instruction |
 
 Every agent that reads a photo returns the same [AgentFinding](src/partsdesk/agents/finding.py): a claim in our own words, the value, the piece of the photo it comes from, a confidence (if the method has one) and the source. The agents are plain Python with small vision models that run on the CPU. None of them is a language model that could follow an instruction printed on a form.
 
-**What the part model can and cannot do.** In a small try with 27 freely licensed photos, it found a part in 9 of 12 photos of parts, all 5 data plates, and nothing in 10 photos of other things. In 3 of the photos of parts, it took something else for a data plate, such as a cardboard box. The search words were chosen on the same photos, so expect less from yours. It cannot tell which part it sees, and it does not read data plates. The judge always leaves that to the inspector.
+### The six layers
+
+Agentic AI is often described in six layers. This is what each of them does here:
+
+| Layer | In Parts Desk | Code |
+|---|---|---|
+| 1. Input and perception | Takes photos from the camera, a file or another program, checks them, and reads codes, text and parts from them | [inputs/](src/partsdesk/inputs/), [vision/](src/partsdesk/vision/), [geometry/](src/partsdesk/geometry/) |
+| 2. Knowledge and memory | Keeps every inspection with its history, recognizes a part that was here before, and finds the official text behind a question | [storage/](src/partsdesk/storage/), [recall.py](src/partsdesk/memory/recall.py), [library.py](src/partsdesk/memory/library.py) |
+| 3. Reasoning and planning | Compares the evidence, breaks the inspection into steps, picks the next one, and reads each number of the certificate a second time to doubt itself | [judge.py](src/partsdesk/agents/judge.py), [planner.py](src/partsdesk/agents/planner.py), [reflection.py](src/partsdesk/agents/reflection.py) |
+| 4. Action and tools | Picks the tools for each photo (code reader, text reader, part detector, size estimate), stores the results, and writes the report and the draft to the issuer | [examiner.py](src/partsdesk/agents/examiner.py), [service.py](src/partsdesk/service.py), [report.py](src/partsdesk/report.py) |
+| 5. Feedback and learning | Learns from corrections which characters it misreads, and changes the plan when photos fail | [lessons.py](src/partsdesk/memory/lessons.py), [planner.py](src/partsdesk/agents/planner.py) |
+| 6. Governance and guardrails | Counts nothing before an inspector confirms it, treats text in photos as data, and has a sign-in, limits and a red-team agent in the tests | [workflow.py](src/partsdesk/workflow.py), [api/](src/partsdesk/api/), [redteam_agent.py](src/partsdesk/agents/redteam_agent.py) |
+
+These layers are small on purpose:
+
+- **There is no language model.** The plan and the doubts are rules in plain Python. The same evidence always gives the same answer, it needs no key, and no photo leaves the server.
+- **The library is a word search, not a vector database.** It holds seven passages in our own words, each with a link to the official text. When none of them fits, it shows none. [The technical plan](docs/technical-plan.md#5-memory-doubts-and-plan) says how they were checked.
+- **Learning means counting.** The app counts which characters inspectors corrected on the last 200 certificates. It trains no model, and a lesson is only a hint.
+- **The public demo has only a part of this:** it reads the two papers, runs the three checks and waits for the inspector. The memory, the judge and the planner need the full app.
+
+### What the part model can and cannot do
+
+In a small try with 27 freely licensed photos, it found a part in 9 of 12 photos of parts, all 5 data plates, and nothing in 10 photos of other things. In 3 of the photos of parts, it took something else for a data plate, such as a cardboard box. The search words were chosen on the same photos, so expect less from yours. It cannot tell which part it sees, and it does not read data plates. The judge always leaves that to the inspector.
 
 ## Rough size
 
@@ -242,6 +288,7 @@ GitHub runs all of this for every pull request to `main`. It also builds the con
 ## Security
 
 - **Text in photos is data.** It is stored and shown, but it never chooses a step. Only the inspector's own commands move an inspection.
+- **The camera** runs only while the page shows its picture, and never with sound. A photo leaves the browser when the inspector presses the button, not before.
 - **Sign-in.** Everything except the page itself, the training pictures and `/healthz` needs the operator token. It has at least 24 characters and is checked before the rest of a request is read.
 - **Without a token,** the server only answers requests from the same computer. Never put a proxy or a tunnel in front of such a server.
 - **The public demo** has no sign-in and keeps nothing that would need one. It reads a photo, answers and forgets it, and the rest of the app is not there. Visitors take turns, and each of them can send 30 photos a minute.
@@ -250,7 +297,7 @@ GitHub runs all of this for every pull request to `main`. It also builds the con
 - **Secrets** come from the environment. They are never stored, logged or sent back. In the container, the server runs without root rights.
 - **Limits.** A photo can have 12 MB and 25 megapixels, an inspection 40 photos, and the server reads one photo at a time.
 
-With 1 CPU, reading a certificate took 4 to 15 seconds, and the server needed up to 1.3 GB of memory.
+With 1 CPU, reading a certificate took 4 to 15 seconds, and the server needed up to 1.3 GB of memory. The full app now reads both numbers twice, which takes about a third longer.
 
 ## Licenses
 

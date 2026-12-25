@@ -37,6 +37,55 @@
    }
   ],
   "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether a part and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Its code says which part this is.",
+     "who": "QR reader",
+     "status": "next",
+     "photo": "tag",
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Its numbers and its footer have to fit the tag and the issuer's template.",
+     "who": "Text reader",
+     "status": "open",
+     "photo": "certificate",
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -123,6 +172,55 @@
    }
   ],
   "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether a part and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Check the tag reading",
+     "reason": "Nothing counts before you have confirmed it.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Its numbers and its footer have to fit the tag and the issuer's template.",
+     "who": "Text reader",
+     "status": "open",
+     "photo": "certificate",
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -230,6 +328,55 @@
    }
   ],
   "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "QR reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Its numbers and its footer have to fit the tag and the issuer's template.",
+     "who": "Text reader",
+     "status": "next",
+     "photo": "certificate",
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -341,6 +488,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -444,6 +613,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -493,6 +684,55 @@
    }
   ],
   "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "QR reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Check the certificate reading",
+     "reason": "Nothing counts before you have confirmed it.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -643,6 +883,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -721,6 +983,28 @@
      "text": [],
      "has_crop": true,
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
     },
     {
      "agent": "issuer_agent",
@@ -803,17 +1087,96 @@
        "who": "Certificate",
        "value": "00428"
       }
-     ]
+     ],
+     "reference": {
+      "title": "A critical part has its own serial number",
+      "text": "The manufacturer must mark every critical part with a serial number, or an equivalent, that is unique to that part.",
+      "source": "14 CFR 45.15(c)",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-45/subpart-B/section-45.15"
+     }
     }
    ],
    "open_questions": [
     {
      "subject": "part",
      "statement": "No photo of the part itself is confirmed.",
-     "sides": []
+     "sides": [],
+     "reference": null
     }
    ]
   },
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "QR reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Confirmed by the inspector.",
+     "who": "Text reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "part",
+     "title": "Photograph the part",
+     "reason": "The papers do not fit, so look at the part itself.",
+     "who": "Part detector",
+     "status": "next",
+     "photo": "part",
+     "reference": null
+    },
+    {
+     "name": "issuer",
+     "title": "Keep the part apart and ask the issuer",
+     "reason": "The two papers give different numbers. Only the issuer can say which part it released.",
+     "who": "You",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "Ask the issuer whether the certificate is genuine",
+      "text": "EASA recommends to contact the approved organisation named on the form. If the form did not come from there, keep the part apart so that nobody installs it.",
+      "source": "EASA, parts distributed by AOG Technics",
+      "url": "https://www.easa.europa.eu/en/domains/aircraft-products/suspected-unapproved-parts/aircraft-parts-distributed-aog-technics"
+     }
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -1038,6 +1401,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -1116,6 +1501,28 @@
      "text": [],
      "has_crop": true,
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
     },
     {
      "agent": "issuer_agent",
@@ -1198,17 +1605,96 @@
        "who": "Certificate",
        "value": "00428"
       }
-     ]
+     ],
+     "reference": {
+      "title": "A critical part has its own serial number",
+      "text": "The manufacturer must mark every critical part with a serial number, or an equivalent, that is unique to that part.",
+      "source": "14 CFR 45.15(c)",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-45/subpart-B/section-45.15"
+     }
     }
    ],
    "open_questions": [
     {
      "subject": "part",
      "statement": "No photo of the part itself is confirmed.",
-     "sides": []
+     "sides": [],
+     "reference": null
     }
    ]
   },
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "QR reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Confirmed by the inspector.",
+     "who": "Text reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "part",
+     "title": "Check the part photo",
+     "reason": "Nothing counts before you have confirmed it.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "issuer",
+     "title": "Keep the part apart and ask the issuer",
+     "reason": "The two papers give different numbers. Only the issuer can say which part it released.",
+     "who": "You",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "Ask the issuer whether the certificate is genuine",
+      "text": "EASA recommends to contact the approved organisation named on the form. If the form did not come from there, keep the part apart so that nobody installs it.",
+      "source": "EASA, parts distributed by AOG Technics",
+      "url": "https://www.easa.europa.eu/en/domains/aircraft-products/suspected-unapproved-parts/aircraft-parts-distributed-aog-technics"
+     }
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,
@@ -1375,6 +1861,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -1525,6 +2033,28 @@
      "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
     },
     {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
      "agent": "issuer_agent",
      "subject": "issuer_footer",
      "claim": "The expected section heading was read in the footer.",
@@ -1605,7 +2135,13 @@
        "who": "Certificate",
        "value": "00428"
       }
-     ]
+     ],
+     "reference": {
+      "title": "A critical part has its own serial number",
+      "text": "The manufacturer must mark every critical part with a serial number, or an equivalent, that is unique to that part.",
+      "source": "14 CFR 45.15(c)",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-45/subpart-B/section-45.15"
+     }
     }
    ],
    "open_questions": [
@@ -1621,15 +2157,99 @@
        "who": "Detector",
        "value": "metal cylinder"
       }
-     ]
+     ],
+     "reference": {
+      "title": "Block 7 was too short on the falsified certificates",
+      "text": "Their block 7 described the part only as \u201cBushing\u201d. The correct description is \u201cBUSHING SHRD (IGV)\u201d.",
+      "source": "FAA notice 2023-AAE-EHL-20230801-713",
+      "url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713"
+     }
     },
     {
      "subject": "data_plate",
      "statement": "A data plate was found but not read. Compare it with the papers.",
-     "sides": []
+     "sides": [],
+     "reference": {
+      "title": "A data plate counts as a document",
+      "text": "The rule against falsified records also covers data plates and marked parts. Nobody may alter one to deceive.",
+      "source": "14 CFR 3.401 and 3.403",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-A/part-3/subpart-D/section-3.403"
+     }
     }
    ]
   },
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "tag",
+     "title": "Photograph the part tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "QR reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Confirmed by the inspector.",
+     "who": "Text reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "part",
+     "title": "Photograph the part",
+     "reason": "Confirmed by the inspector.",
+     "who": "Part detector",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "issuer",
+     "title": "Keep the part apart and ask the issuer",
+     "reason": "The two papers give different numbers. Only the issuer can say which part it released.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": {
+      "title": "Ask the issuer whether the certificate is genuine",
+      "text": "EASA recommends to contact the approved organisation named on the form. If the form did not come from there, keep the part apart so that nobody installs it.",
+      "source": "EASA, parts distributed by AOG Technics",
+      "url": "https://www.easa.europa.eu/en/domains/aircraft-products/suspected-unapproved-parts/aircraft-parts-distributed-aog-technics"
+     }
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
   "rule": {
    "id": "PD-GE-FOOTER",
    "version": 1,

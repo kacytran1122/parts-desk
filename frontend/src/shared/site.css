@@ -20,7 +20,8 @@
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* The same bench at night. */
+/* The same bench at night. A camera's picture is always shown in the dark. */
+.finder,
 :root.dark {
   color-scheme: dark;
   --page: #0d1423; --sheet: #162036; --well: #111a2d; --wash: #213050; --panel: #26365a;
@@ -60,6 +61,8 @@ img { display: block; max-width: 100%; height: auto; }
 :focus-visible { outline: 3px solid var(--signal-text); outline-offset: 3px; }
 
 .wrap { width: min(100% - 40px, 1180px); margin-inline: auto; }
+/* For a screen reader only. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link { position: fixed; z-index: 1000; top: -60px; left: 16px; padding: 10px 16px; border-radius: 0 0 14px 14px; background: var(--sheet); }
 .skip-link:focus { top: 0; }
 .eyebrow { color: var(--signal-text); font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -80,6 +83,8 @@ img { display: block; max-width: 100%; height: auto; }
   .cta:hover:not(:active) { background: color-mix(in srgb, var(--signal) 78%, var(--signal-low)); }
   .cta-quiet:hover { border-color: var(--flare); }
 }
+
+.icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--wash); color: var(--signal-text); font-size: 12px; font-weight: 800; white-space: nowrap; }
 
