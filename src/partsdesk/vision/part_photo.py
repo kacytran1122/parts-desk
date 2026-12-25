@@ -170,13 +170,14 @@ def _straightened(photo: np.ndarray, tags: tuple[LocatedTag, ...]) -> bytes | No
         for tag in tags[:MAX_TAGS_SHOWN]]))
 
 
-def _keep_shape(part: SeenObject | None, family: str | None, outline: tuple[Point, ...], canvas: _Canvas) -> bool:
+def _keep_shape(part: SeenObject | Detection | None, family: str | None,
+                outline: tuple[Point, ...], canvas: _Canvas) -> bool:
     """Keep a strong geometric hint when both models agree and CLIP abstains."""
     return (not family and part is not None and part.score is not None and part.score >= 0.75
             and canvas.share(part.outline, outline) > 0.85 and canvas.share(outline, part.outline) > 0.85)
 
 
-def _assembly(part: SeenObject | None, outline: tuple[Point, ...], canvas: _Canvas) -> tuple[Point, ...]:
+def _assembly(part: SeenObject | Detection | None, outline: tuple[Point, ...], canvas: _Canvas) -> tuple[Point, ...]:
     """Saliency can stop at a hub. Prefer a containing object when the masks agree on the core.
 
     Require near-total containment and bound the extra area to avoid switching to a broad background.
@@ -201,7 +202,8 @@ class PartPhotoReader:
 
         parts, tags = _distinct(without_tags(seen.parts), canvas), _one_of_each(codes.tags)
         ordered = canvas.nearest_first(parts, tags) if tags else canvas.largest_first(parts)
-        part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
+        candidate = next(iter(ordered), None)
+        part = None
         if self._foreground and not tags and not codes.unread:
             result = self._foreground.find(photo)
             if result is not None:
@@ -210,12 +212,15 @@ class PartPhotoReader:
                 # Require independent evidence of a part. Saliency alone also outlines people and paper.
                 supported = family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
                                           > MOSTLY for item in parts)
-                if supported and not _keep_shape(part, family, outline, canvas):
-                    outline = _assembly(part, outline, canvas)
+                if supported and not _keep_shape(candidate, family, outline, canvas):
+                    if family not in {"rotor", "test specimen"}:
+                        outline = _assembly(candidate, outline, canvas)
                     part = SeenObject(family or "unclassified object", None, outline,
                                       _drawn_on(photo, outline, (outline,)), True)
                     parts = tuple(item for item in parts if canvas.share(item.outline, outline) <= MOSTLY)
                     parts = (part, *parts)
+        if part is None:
+            part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
         plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))
         return PartReading(part, max(len(parts) - 1, 0), plate, tags,
                            _straightened(photo, tags), len(codes.unread), _unread(photo, codes.unread),

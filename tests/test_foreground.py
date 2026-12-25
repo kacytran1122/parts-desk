@@ -44,3 +44,17 @@ def test_assembly_can_expand_a_hub_but_not_to_an_offset_stand_or_background():
     for outline, expected in ((wheel, wheel), (stand, hub), (background, hub)):
         item = SeenObject("metal object", .45, outline, b"")
         assert _assembly(item, hub, canvas) == expected
+
+
+def test_test_piece_requires_both_plume_and_hot_region():
+    from partsdesk.vision.foreground import _specimen
+
+    scene = np.zeros((320, 320, 3), np.uint8)
+    scene[60:245, 100:140] = 128
+    assert _specimen(scene) is None
+    scene[110:160, 210:300] = [0, 0, 255]
+    assert _specimen(scene) is None
+    scene[115:155, 145:200] = [255, 0, 0]
+    outline = _specimen(scene)
+    assert outline is not None
+    assert outline[:, 0].max() < 145
