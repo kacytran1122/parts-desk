@@ -23,6 +23,10 @@ const SUBJECTS: Record<string, string> = {
   data_plate: "Data plate", part_tag: "Tag beside it", unread_codes: "Unread codes", size: "Rough size",
 };
 
+/** A time from the server as the clock of the person who reads it shows it. Only the browser knows their time zone. */
+export const clock = (seconds: number): string =>
+  new Date(seconds * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+
 export const label = (value: string | null | undefined): string => (value ? LABELS[value] ?? value : NOTHING_YET);
 export const nameOf = (subject: string): string => SUBJECTS[subject] ?? subject;
 export const tone = (value: string): string =>

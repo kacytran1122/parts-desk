@@ -71,28 +71,29 @@ function Results({ inspection }: { inspection: Inspection }) {
 }
 
 function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
-  const { pending, stage, tag } = inspection;
+  const { hints = [], pending, stage, tag } = inspection;
   if (!(stage in STEP_OF_STAGE)) throw new Error("The answer was no inspection."); // the boundary around this says so
   return (
     <>
-      {pending && <Candidate key={pending.id} pending={pending} />}
+      {pending && <Candidate key={pending.id} pending={pending} hints={hints} />}
       {hasResults(inspection) ? <Results inspection={inspection} /> : tag && <TagCard tag={tag} />}
     </>
   );
 }
 
-/** What holds in every step. */
+/** What holds in every step. The results have buttons of their own, so there it needs none. */
 function Foot({ notice }: { notice: string }) {
   const sheet = useSheet();
   const { earlier, inspection } = useSheetState();
+  const isWithoutResults = !inspection || !hasResults(inspection);
   return (
     <div className="desk-foot">
       <div>
         <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button, not before.</p>
         {notice && <p className="sub">{notice}</p>}
       </div>
-      {earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Open the last inspection</Action>}
-      {inspection && !hasResults(inspection) && <Action id="new" quiet onPress={sheet.startOver}>New inspection</Action>}
+      {isWithoutResults && earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Open the last inspection</Action>}
+      {isWithoutResults && inspection && <Action id="new" quiet onPress={sheet.startOver}>New inspection</Action>}
     </div>
   );
 }

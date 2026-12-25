@@ -1,7 +1,7 @@
 // What the worksheet knows and does. The components only show it.
 // One action runs at a time, and afterwards the page shows the case as the server has it.
 import { Refused } from "../backends/answer";
-import type { Backend, Capture, Corrections, Inspection, Kind } from "../backends/types";
+import type { Backend, Capture, Corrections, Inspection, Kind, Plan, Task } from "../backends/types";
 import { type Sample, TRAINING_PHOTOS } from "./scenes";
 
 const SAVED_CASE = "parts-desk-2-case";
@@ -12,6 +12,7 @@ const DOWNLOAD_TIME_MS = 1000;
 const SIGN_IN_NEEDED = 401;
 const SIGN_IN_ERRORS = new Set([SIGN_IN_NEEDED, 429]);
 const NOT_FOUND = 404;
+const NOT_USABLE = 422;
 
 /** The inspector's own photo. While it is being read, it has no reading yet. */
 interface Photo {
@@ -23,8 +24,10 @@ export interface SheetState {
   /** False until the page has looked for a saved inspection. The camera waits for that. */
   isReady: boolean;
   inspection: Inspection | null;
-  /** A finished inspection that made room for the camera. */
+  /** The inspection to go back to: a finished one that made room for the camera, or the one left for a visit. */
   earlier: Inspection | null;
+  /** Whether the inspector only visits this inspection. The one that they work on is then `earlier`. */
+  isVisit: boolean;
   /** What to photograph after both papers: the part, or the certificate once more. */
   extra: Kind | null;
   photo: Photo | null;
@@ -45,6 +48,14 @@ export function subjectOf({ inspection, extra }: Pick<SheetState, "inspection" |
   if (!inspection || inspection.stage === "awaiting_tag") return "tag";
   if (inspection.stage === "awaiting_certificate") return "certificate";
   return inspection.stage === "review_ready" ? extra : null;
+}
+
+/** What the planner puts next. Nothing once the inspection is closed, or where nobody plans. */
+export const nextTask = (plan: Plan | null | undefined): Task | undefined => plan?.tasks.find(({ status }) => status === "next");
+
+/** A message about a photo that failed, and how to take a better one if several of the same thing have failed. */
+function withAdvice(message: string, kind: Kind | null, { plan }: Inspection): string {
+  return plan?.advice && nextTask(plan)?.photo === kind ? `${message} ${plan.advice}` : message;
 }
 
 const isFinished = ({ stage }: Inspection) => stage === "review_ready" || stage === "closed";
@@ -68,7 +79,8 @@ function afterwards(now: Inspection, before: Inspection | null, extra: Kind | nu
   // A certificate photo that cannot be used changes little on the page, so say what is wrong with it.
   const attempt = now.latest_certificate_attempt;
   const rejected = attempt?.visibility === "retake" && attempt.id !== before?.latest_certificate_attempt?.id;
-  return { message: rejected ? `That photo cannot be used. ${attempt.reason}` : "", ...(place && { next: { place } }) };
+  const message = rejected ? withAdvice(`That photo cannot be used. ${attempt.reason}`, "certificate", now) : "";
+  return { message, ...(place && { next: { place } }) };
 }
 
 /** A photo that was just read goes beside its reading. One that led to no reading goes away. */
@@ -90,8 +102,8 @@ export class Worksheet {
   /** "capture subject" -> the address of that picture, once it has arrived. */
   readonly #pictures = new Map<string, Promise<string>>();
   #state: SheetState = {
-    isReady: false, inspection: null, earlier: null, extra: null, photo: null, message: "", isAboutPhoto: false, working: null,
-    noPartPhotos: null, next: null,
+    isReady: false, inspection: null, earlier: null, isVisit: false, extra: null, photo: null, message: "", isAboutPhoto: false,
+    working: null, noPartPhotos: null, next: null,
   };
   #busy = false;
 
@@ -138,14 +150,23 @@ export class Worksheet {
     return undefined;
   });
 
-  openEarlier = () => this.#turnTo("review", { inspection: this.#state.earlier, earlier: null });
+  openEarlier = () => this.#turnTo("review", { inspection: this.#state.earlier, earlier: null, isVisit: false, extra: null });
+  /** Look at another inspection. The one that the inspector works on waits, and is one press away. */
+  showCase = async (id: string) => {
+    let found: Inspection | undefined;
+    await this.#perform(`case-${id}`, async () => { found = await this.#backend.load(id); });
+    if (!found) return; // the message says why
+    const { earlier, inspection } = this.#state;
+    const place = nextPlace(found, null, null) ?? "review";
+    this.#turnTo(place, { inspection: found, earlier: earlier ?? inspection, isVisit: true, extra: null });
+  };
   /** Open the camera again after both papers, or go back to the results. */
   photograph = (extra: Kind | null) => this.#turnTo(extra ? "camera-title" : "review", { extra });
   /** Put this inspection aside. The next photo opens a new one. */
   startOver = () => {
     if (this.#busy) return;
     if (!this.#state.earlier) this.#withMemory((memory) => memory.removeItem(SAVED_CASE));
-    this.#turnTo("camera-title", { inspection: null, extra: null });
+    this.#turnTo("camera-title", { inspection: null, isVisit: false, extra: null });
   };
 
   /** Pick up changes made elsewhere, without blocking, delaying or replacing what the inspector does. */
@@ -204,6 +225,7 @@ export class Worksheet {
     this.#show({ photo: { address, captureId: null } });
     const { id } = this.#state.inspection ?? await this.#openCase();
     const now = await send(id);
+    if (this.#state.isVisit) return now; // the inspection on the desk keeps its place
     // Only now does the new inspection take the place of the last one. A blurry photo must not cost anybody that.
     this.#withMemory((memory) => memory.setItem(SAVED_CASE, id));
     this.#show({ earlier: null });
@@ -251,7 +273,7 @@ export class Worksheet {
       const wanted = now?.stage === "review_ready" ? extra : null; // before that, the step itself says what to look for
       changes = { inspection: now, extra: wanted, photo, message: "", ...(button && now && afterwards(now, before, wanted)) };
     } catch (error) {
-      changes = { ...await this.#afterProblem(error), message: error instanceof Error ? error.message : String(error) };
+      changes = await this.#afterProblem(error);
     }
     clearTimeout(slow);
     this.#busy = false;
@@ -260,13 +282,16 @@ export class Worksheet {
 
   /** After a refused action, show what the server has now, or where to sign in. The first error stays the message. */
   async #afterProblem(error: unknown): Promise<Partial<SheetState>> {
-    const { inspection } = this.#state;
+    const { inspection, isAboutPhoto } = this.#state;
     const photo = photoAfter(this.#state.photo, null, null);
     const status = error instanceof Refused ? error.status : 0;
-    if (status === SIGN_IN_NEEDED) return { photo, isAboutPhoto: false, next: { place: "token" } };
-    if (!inspection || SIGN_IN_ERRORS.has(status)) return { photo };
+    const message = error instanceof Error ? error.message : String(error);
+    if (status === SIGN_IN_NEEDED) return { message, photo, isAboutPhoto: false, next: { place: "token" } };
+    if (!inspection || SIGN_IN_ERRORS.has(status)) return { message, photo };
     const latest = await this.#backend.load(inspection.id).catch(() => null); // the inspector already gets the first error
-    return latest ? { photo, inspection: latest } : { photo };
+    if (!latest) return { message, photo };
+    const isBadPhoto = isAboutPhoto && status === NOT_USABLE;
+    return { message: isBadPhoto ? withAdvice(message, subjectOf(this.#state), latest) : message, photo, inspection: latest };
   }
 
   /** Ask once whether photos of the part can be checked here. The answer needs the operator's sign-in. */

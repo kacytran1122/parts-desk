@@ -39,17 +39,58 @@ export interface Capture {
   agent_findings?: AgentFinding[];
 }
 
+/** What an official text says about something, in our own words, and where to read it. */
+export interface Reference {
+  title: string;
+  text: string;
+  source: string;
+  url: string;
+}
+
 /** One thing for the inspector to settle, and what each side says. */
 export interface Point {
   subject: string;
   statement: string;
   sides: { who: string; value: string }[];
+  reference: Reference | null;
 }
 
 export interface Judgement {
   summary: string;
   disagreements: Point[];
   open_questions: Point[];
+}
+
+export interface Task {
+  name: string;
+  title: string;
+  reason: string;
+  who: string;
+  status: "done" | "next" | "open";
+  /** What the camera has to show for this task. */
+  photo: Kind | null;
+  reference: Reference | null;
+}
+
+export interface Plan {
+  goal: string;
+  /** How to take a better photo, once several of them have failed. */
+  advice: string | null;
+  tasks: Task[];
+}
+
+/** An inspection in which the same part was on the desk before. */
+export interface EarlierCase {
+  id: string;
+  /** In seconds, as a server counts them. */
+  opened_at: number;
+  review_status: string;
+}
+
+/** Where to look closely before confirming a reading. */
+export interface Hint {
+  subject: string;
+  text: string;
 }
 
 export interface HistoryEvent {
@@ -81,9 +122,12 @@ export interface Inspection {
   issuer_draft: string | null;
   last_seq: number;
   events: HistoryEvent[];
-  /** Only the server checks parts and has a judge. */
+  /** Only the server checks parts, and has a judge and a planner. */
   part?: Capture | null;
   judge?: Judgement | null;
+  plan?: Plan | null;
+  hints?: Hint[];
+  seen_before?: EarlierCase[];
 }
 
 export interface Corrections {

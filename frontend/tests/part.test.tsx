@@ -122,14 +122,14 @@ test("the judge's list shows both sides and marks only the digits that differ", 
   const page = await openAt("certificate_confirmed");
   expect(page.card("Before you decide").textContent).toMatch(/1 disagreement and 1 open question/);
   const [point] = listed(page, "Does not fit");
-  expect(point!.textContent).toMatch(/different serial numbers\.Part tag00482Certificate00428$/);
+  expect(point!.textContent).toMatch(/different serial numbers\.Part tag00482Certificate00428A critical part has/);
   expect(marks(point!)).toEqual(["82", "28"]);
   expect(listed(page, "Still open")[0]!.textContent).toMatch(/No photo of the part itself is confirmed/);
 });
 
 test("names are never compared letter by letter, even when they are equally long", async () => {
   const page = await openAt("part_confirmed");
-  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)Detectormetal cylinder$/);
+  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)Detectormetal cylinderBlock 7 was too short/);
   const judge = answers.part_confirmed.judge!;
   const [first] = judge.open_questions;
   const sides = first!.sides.map((side, place) => ({ ...side, value: place ? "WASHERS" : "BUSHING" }));

@@ -47,7 +47,9 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 /* The state of the case in one look */
 .summary { display: grid; grid-template-columns: minmax(230px, 0.8fr) 2fr; align-items: center; gap: 28px; margin-bottom: 22px; padding: 26px 28px; border: 2px solid var(--edge); border-radius: 28px; background: var(--sheet); box-shadow: 0 18px 60px var(--shade); }
 .verdict h2 { margin: 6px 0 4px; font-size: 27px; letter-spacing: -0.025em; line-height: 1.12; }
-.summary .buttons { grid-column: 1 / -1; }
+.verdict #stage { font-size: 15px; line-height: 1.5; }
+.verdict #stage b { color: var(--ink); }
+.summary > :is(.plan, .buttons) { grid-column: 1 / -1; }
 .findings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .findings > div { display: grid; align-content: start; gap: 9px; padding-left: 18px; border-left: 2px dashed var(--edge); }
 .findings dt { font-size: 13px; font-weight: 700; }
@@ -121,6 +123,8 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 .origin { color: var(--faded); font-size: 12px; }
 .strip { display: grid; gap: 5px; margin-top: 9px !important; font: 400 12px/1.4 Nunito, system-ui, sans-serif !important; }
 .strip:empty { display: none; }
+.doubt { margin-top: 9px !important; padding-top: 9px; border-top: 2px dashed var(--edge); color: var(--warn) !important; font: 700 14px/1.45 Nunito, system-ui, sans-serif !important; }
+.doubt + .doubt { padding-top: 0; border-top: 0; }
 .strip .picture, #crop .picture { background: #fff; color: #595959; }
 .strip .picture { border: 1px solid var(--edge); border-radius: 10px; }
 .strip .picture::after { inset: 2px; border-width: 2px; border-radius: 8px; mask-size: 12px 10px; }
@@ -168,6 +172,27 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 .fold > :not(summary) { margin-inline: 16px; font-size: 14px; overflow-wrap: anywhere; }
 .fold > :last-child { margin-bottom: 14px; }
 .fold > p + p { margin-top: 8px; }
+
+/* The plan is a line with a mark for every step: done, next, or still to come. */
+.plan ol { margin-top: 14px; padding: 0; list-style: none; }
+.plan li { position: relative; padding: 0 0 16px 32px; }
+.plan li:last-child { padding-bottom: 0; }
+.plan li::before { content: ""; position: absolute; z-index: 1; top: 1px; left: 0; display: grid; width: 20px; height: 20px; place-items: center; border: 2px solid var(--field-line); border-radius: 50%; background: var(--well); font-size: 12px; font-weight: 800; line-height: 1; }
+.plan li:not(:last-child)::after { content: ""; position: absolute; top: 21px; bottom: -1px; left: 9px; width: 2px; background: var(--edge); }
+.plan li[data-status="done"]::before { content: "✓"; border-color: transparent; background: var(--good-bg); color: var(--good); }
+.plan li[data-status="next"]::before { border: 6px solid var(--signal); background: #fff; }
+.plan b { color: var(--ink); font-size: 15px; }
+.plan li p { max-width: 74ch; color: var(--faded); }
+
+.earlier-case { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; color: var(--faded); font-size: 14px; line-height: 1.45; }
+.earlier-case b { display: block; color: var(--ink); }
+.earlier-case .cta-quiet { min-height: 44px; padding: 7px 18px 9px; font-size: 14px; }
+
+/* Why a question matters: one line, and the official text behind it. */
+.source { margin-top: 12px; color: var(--faded); font-size: 14px; }
+.source summary { width: fit-content; padding: 4px 0; font-weight: 700; }
+.source summary::marker { color: var(--flare); }
+.source p { max-width: 66ch; margin-top: 2px; }
 #lines { margin-block: 10px; padding: 0; list-style: none; }
 #lines li { padding: 7px 0; border-top: 1px dashed var(--edge); font: 400 13px/1.5 var(--mono); overflow-wrap: anywhere; }
 .digest { color: var(--faded); font-family: var(--mono); font-size: 12px !important; overflow-wrap: anywhere; }
