@@ -122,3 +122,16 @@ main { overflow-x: clip; } /* the circles and the tag reach past the edge of a p
   .paper-photo { top: -103px; }
   .final-cta { padding: 42px 22px; }
 }
+
+.hero { padding-block: clamp(64px, 8vw, 108px) 74px; }
+.section { padding-block: 36px 0; }
+.launch { text-align: center; padding-block: 36px 56px; }
+@media(max-width: 700px) {
+  .hero { padding-block: 30px 52px; gap: 116px; }
+  .hero .lead { font-size: 17px; }
+  .hero .cta { margin-top: 22px; min-height: 52px; }
+  .promise { margin-top: 12px; }
+  .launch .cta { width: 100%; }
+}
+.measurement summary { margin-top: 26px; padding-block: 12px; color: var(--signal-text); font-weight: 800; cursor: pointer; }
+.measurement[open] .section { padding-block: 14px 30px; }

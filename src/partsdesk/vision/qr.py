@@ -108,8 +108,17 @@ def _decode(reader: cv2.QRCodeDetectorAruco, photo: np.ndarray, corners: np.ndar
 
 def find_tags(photo: np.ndarray) -> CodesInPhoto:
     """Every training tag in a photo of something else. Codes with any other text are ignored."""
-    scale = SEARCH_EDGE / max(photo.shape[:2])
-    grey, reader = cv2.cvtColor(resized(photo, scale), cv2.COLOR_BGR2GRAY), _side_view_detector()
+    longest = max(photo.shape[:2])
+    result = _search(photo, SEARCH_EDGE / longest)
+    if not result.tags and not result.unread and longest < SEARCH_EDGE:
+        # Upsampling can hide the small alignment marks in an oblique view.
+        return _search(photo, 1.0)
+    return result
+
+
+def _search(photo: np.ndarray, scale: float) -> CodesInPhoto:
+    reader = _side_view_detector()
+    grey = cv2.cvtColor(photo if scale == 1 else resized(photo, scale), cv2.COLOR_BGR2GRAY)
     if _count_marks(grey) > MARKS_PER_CODE * MAX_CODES:
         # This comes first, because the time to group marks into codes grows very fast with their number.
         raise CaptureError("The photo shows too many codes. Show one part with its own tag.")

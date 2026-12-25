@@ -95,7 +95,7 @@ function Foot({ notice }: { notice: string }) {
   return (
     <div className="desk-foot">
       <div>
-        <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button, not before.</p>
+        <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button.</p>
         {notice && <p className="sub">{notice}</p>}
       </div>
       {isWithoutResults && earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Open the last inspection</Action>}
@@ -146,7 +146,7 @@ export function Desk({ backend }: { backend: Backend }) {
     <SheetContext value={sheet}>
       <EnlargeContext value={setEnlarged}>
         <a className="skip-link" href="#main">Skip to the worksheet</a>
-        <Navbar><span className="pill">Training drill</span><span className="spacer" /></Navbar>
+        <Navbar><span className="pill">Training</span><span className="spacer" /></Navbar>
         <Page needsToken={backend.needsToken} notice={backend.notice} />
         <Enlarged picture={enlarged} onClose={() => setEnlarged(null)} />
       </EnlargeContext>

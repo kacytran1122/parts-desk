@@ -108,6 +108,12 @@ def _detection(row: np.ndarray, masks: np.ndarray, view: _View) -> Detection | N
     """None without an outline. The real model has always given one, and a box in its place would be measured."""
     corners, scores = _corners(row[:BOX_VALUES]), row[NAME_COLUMNS]
     best = int(_preference(scores).argmax())
+    # Prefer the geometric description when both labels are strong and nearly tied.
+    if NAMES[best] == "cup":
+        cylinder = max((i for i, name in enumerate(NAMES) if PART_NAMES.get(name) == "cylinder"),
+                       key=lambda i: scores[i])
+        if scores[cylinder] >= 0.8 and scores[best] - scores[cylinder] <= 0.05:
+            best = cylinder
     mask = np.tensordot(row[NAME_COLUMNS.stop:], masks, axes=1).astype(np.float32)
     x1, y1, x2, y2 = np.rint(view.to_photo(corners)).astype(int).ravel().tolist()
     edge = _outline(mask, corners)

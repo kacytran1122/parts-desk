@@ -105,7 +105,7 @@ const sample = async (name: string) =>
 
 export const backend: Backend = {
   needsToken: false,
-  notice: "Cases stay in this browser. Photos go to the server only to be read, and are not kept.",
+  notice: "Cases stay in this browser. The server discards photos after analysis.",
   memory: () => localStorage,
   signIn: () => {},
   whyNoPartPhotos: async () => {

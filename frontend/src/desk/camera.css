@@ -101,3 +101,26 @@
   .outline { padding: 10px; }
   .shutter { width: 70px; height: 70px; }
 }
+
+/* Keep the sample and upload options visible without a live feed. */
+.finder:has(.trouble) { --tall: 430px; }
+.finder-view .example { object-fit: cover; opacity: .56; }
+.finder:has(.trouble) .finder-aim { align-items: end; padding: 16px; }
+.finder:has(.trouble) .trouble { padding: 14px 20px; }
+.finder:has(.trouble) #sample { background: var(--signal); color: white; border: 2px solid var(--signal-low); width: 100%; }
+.finder:has(.trouble) #upload { background: var(--well); width: 100%; border: 2px solid var(--edge); }
+@media(min-width:961px) {
+  .finder:has(.trouble) .finder-hand { grid-template-columns: 1fr; gap: 12px; }
+  .finder:has(.trouble) .finder-hand > button { flex-direction: row; gap: 9px; font-size: 15px; min-height: 48px; }
+  .finder:has(.trouble) .trouble { display: grid; grid-template-columns: 1fr auto; text-align: left; column-gap: 18px; max-width: 100%; }
+  .trouble .cta-quiet { grid-area: 1 / 2 / 3; margin: 0; }
+}
+@media(max-width:960px) {
+  .finder:has(.trouble) { --tall: 490px; }
+  .finder:has(.trouble) .finder-hand { padding-top: 0; }
+  .finder:has(.trouble) .finder-aim { padding-bottom: 10px; }
+}
+@media(max-width: 600px) and (orientation:portrait) {
+  .finder-view .example { object-fit: contain; object-position: center 36%; }
+  .finder:has(.trouble) .finder-head { background: var(--ground); padding-bottom: 8px; }
+}

@@ -93,8 +93,8 @@ def crop(image: np.ndarray, box: Box, pad: int = 0) -> np.ndarray:
     return cv2.copyMakeBorder(region, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
 
 
-def _find_line(image: np.ndarray, pattern: str) -> tuple[str | None, float | None]:
-    for text, score in read_lines(image):
+def _find_line(lines: tuple[tuple[str, float], ...], pattern: str) -> tuple[str | None, float | None]:
+    for text, score in lines:
         match = re.search(pattern, text.upper().strip()) if score >= MIN_CONFIDENCE else None
         if match:
             return match[1].strip(), score
@@ -103,14 +103,29 @@ def _find_line(image: np.ndarray, pattern: str) -> tuple[str | None, float | Non
 
 def read_block(page: np.ndarray, box: Box, pattern: str) -> BlockReading:
     region = crop(page, box, pad=12)
-    return BlockReading(*_find_line(region, pattern), encode_png(region))
+    lines = read_lines(region)
+    value, confidence = _find_line(lines, pattern)
+    if value is None and pattern == SERIAL_LINE and len(lines) == 1:
+        ambiguous, _ = _find_line(lines, SERIAL_LINE.replace("[0-9]", "[0-9O]"))
+        if ambiguous is None:
+            return BlockReading(None, None, encode_png(region))
+        # A thin stroke can make 0 look like O. Require two new, numeric readings to agree.
+        enlarged = cv2.resize(region, None, fx=1.35, fy=1.35)
+        grey = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+        binary = cv2.threshold(grey, INK_LEVEL, 255, cv2.THRESH_BINARY)[1]
+        first, score = _find_line(read_lines(enlarged), pattern)
+        if first is not None and first == ambiguous.replace("O", "0"):
+            second, other = _find_line(read_lines(cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)), pattern)
+            if first == second and score is not None and other is not None:
+                value, confidence = first, min(score, other)
+    return BlockReading(value, confidence, encode_png(region))
 
 
 def read_again(block: BlockReading, pattern: str) -> str | None:
     """The same pixels once more, with more contrast. A mistake often comes out differently this way."""
     grey = cv2.imdecode(np.frombuffer(block.crop_png, np.uint8), cv2.IMREAD_GRAYSCALE)
     clearer = cv2.createCLAHE(CONTRAST, CONTRAST_TILES).apply(grey)
-    return _find_line(cv2.cvtColor(clearer, cv2.COLOR_GRAY2BGR), pattern)[0]
+    return _find_line(read_lines(cv2.cvtColor(clearer, cv2.COLOR_GRAY2BGR)), pattern)[0]
 
 
 def _retake(reason: str, crop_png: bytes | None = None) -> CertificateReading:

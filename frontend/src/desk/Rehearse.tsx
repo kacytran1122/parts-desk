@@ -3,12 +3,11 @@ import { useSheetState } from "./sheet";
 
 const WITH_A_PART = {
   title: "No part at hand?",
-  advice: "Any small metal ring, nut or tube will do. Print the practice tag and lay it beside it, as in this picture. "
-    + "Then print a certificate, or open it on a second screen.",
+  advice: "Any small metal ring, nut or tube will do. Place the printed tag beside it.",
 };
 const ONLY_PAPERS = {
   title: "No paper at hand?",
-  advice: "Print the practice tag and a certificate, or open them on a second screen. Then hold them in front of the camera.",
+  advice: "Print these samples or scan them on another screen.",
 };
 
 function PrintOut({ name, children }: { name: string; children: string }) {

@@ -8,9 +8,9 @@ import { SCENES, type Shape } from "./scenes";
 import { useSheet, useSheetState } from "./sheet";
 
 const PROBLEMS: Record<Problem, readonly [title: string, advice: string]> = {
-  blocked: ["The camera is blocked", "Allow it for this page in your browser and try again, or choose a photo."],
-  missing: ["No camera found", "Connect one and try again, or choose a photo."],
-  busy: ["The camera does not answer", "Close other programs that use it and try again, or choose a photo."],
+  blocked: ["The camera is blocked", "Allow camera access or use a photo."],
+  missing: ["No camera found", "Connect a camera or use a photo."],
+  busy: ["The camera does not answer", "Close other camera apps and retry."],
   stopped: ["The camera has stopped", "Try again, or choose a photo."],
   unsupported: ["No live camera here", "Browsers only allow it on a secure address (https). Choose a photo instead."],
 };
@@ -100,6 +100,7 @@ export function Finder({ subject }: { subject: Kind | null }) {
       </div>
       <div className="finder-view">
         <video ref={camera.video} onLoadedData={camera.onPicture} autoPlay muted playsInline aria-hidden="true" />
+        {isProblem(look) && <img className="example" src={kind === "part" ? "/static/img/part.webp" : kind === "tag" ? "/static/fixtures/tag.png" : "/static/fixtures/clean.png"} alt="" />}
         {photoBeingRead && <img src={photoBeingRead} alt="" />}
       </div>
       <div className="finder-aim">

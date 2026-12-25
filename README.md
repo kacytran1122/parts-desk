@@ -4,7 +4,7 @@ Parts Desk helps an inspector check an aircraft part when it arrives. You scan t
 
 It is a training tool with fictional records. It never approves a part. It collects evidence, shows what does not fit together, and leaves every decision to a human inspector.
 
-**[Try the demo in your browser](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)**, without signing in.
+**[Try the demo in your browser](https://partdesk.pages.dev)**, without signing in.
 
 [What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [The six layers](#the-six-layers) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
 
@@ -40,7 +40,7 @@ PARTS_DESK_PART_MODEL=data/part-model.onnx \
 
 The second line builds the pages, and the third one the model that finds parts (about 42 MB). Repeat them only after a change. The third line downloads PyTorch, which the app itself does not need. Without the model, Parts Desk also works, but it starts with the tag and checks only the papers.
 
-Open <http://127.0.0.1:8000> and choose **Open the worksheet**. It starts with the camera, and your browser asks whether the page may use it. On your own computer, the app works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
+Open <http://127.0.0.1:8000> and choose **Start inspection**. It starts with the camera, and your browser asks whether the page may use it. On your own computer, the app works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
 
 ### Demo in two minutes
 

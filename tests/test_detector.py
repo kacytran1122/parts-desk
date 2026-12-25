@@ -111,3 +111,13 @@ def test_the_saved_prompts_are_the_ones_the_detector_expects() -> None:
     with np.load(Path(__file__).resolve().parents[1] / "scripts/part_prompts.npz") as saved:
         assert tuple(saved["names"]) == (*PART_NAMES, *PLATE_NAMES)
         assert saved["vectors"].shape == (1, len(PART_NAMES) + len(PLATE_NAMES), 512)
+
+
+@pytest.mark.parametrize(("cup", "cylinder", "expected"), [
+    (0.94, 0.91, "metal cylinder"), (0.94, 0.71, "cup"), (0.44, 0.43, "cup"),
+])
+def test_shape_hint_only_breaks_strong_close_ties(cup: float, cylinder: float, expected: str) -> None:
+    seen = FakeSession(({"cup": cup, "metal cylinder": cylinder}, (100, 180, 300, 380), "round"))
+    (part,), _ = PartDetector(seen).detect(PHOTO)
+    assert part.name == expected
+    assert part.score == pytest.approx(cylinder if expected == "metal cylinder" else cup)
