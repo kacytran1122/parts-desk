@@ -77,3 +77,27 @@ def test_distant_photo_cannot_become_a_part_from_the_classifier_alone():
     planner.classifier.predict = lambda *_: visual.Vote("motor", .78, .35)
     empty = np.zeros(512)
     assert not planner.review(empty, empty).family
+
+
+def test_mechanical_expert_uses_matching_classes_and_handles_neutral_features():
+    planner = visual.VisualPlanner(ROOT)
+    model = planner.classifier
+    assert set(model.classes) >= set(planner.gallery.labels)
+    assert model.output.shape == (len(model.classes) + model.focus.sum() + 1, model.hidden.shape[0])
+    assert {"valve", "pump", "generator", "magneto", "actuator", "wheel"} <= set(np.array(model.classes)[model.focus])
+    for vector in (model.center, *planner.gallery.views[::500]):
+        vote = model.predict(vector, vector)
+        assert vote.family in model.classes
+        assert 0 <= vote.margin <= vote.strength <= 1
+        assert model.predict(vector, vector) == vote
+
+
+def test_expert_reranks_only_when_it_recognizes_a_mechanical_family():
+    model = visual.FamilyAgent(ROOT / "mechanical.npz")
+    model.output[:] = 0
+    model.offset[:] = 0
+    model.offset[model.classes.index("instrument")] = 2
+    model.offset[len(model.classes)] = 8
+    assert model.predict(model.center, model.center).family == np.array(model.classes)[model.focus][0]
+    model.offset[-1] = 10
+    assert model.predict(model.center, model.center).family == "instrument"

@@ -24,15 +24,26 @@ class Review:
 
 
 class FamilyAgent:
-    """Linear classifier trained on labeled CLIP features. Margins are not probabilities."""
+    """Frozen CLIP followed by a GPU-trained shared layer and two classification heads."""
 
-    def __init__(self, model: np.lib.npyio.NpzFile):
-        self.center, self.weights = model["center"], model["weights"]
-        self.classes = model["classes"].tolist()
+    def __init__(self, path: Path):
+        with np.load(path, allow_pickle=False) as model:
+            self.center, self.hidden, self.bias = model["center"], model["hidden"], model["bias"]
+            self.output, self.offset = model["output"], model["offset"]
+            self.focus, self.classes = model["focus"], model["classes"].tolist()
 
     def predict(self, scene: np.ndarray, detail: np.ndarray) -> Vote:
         features = .78 * scene + .22 * detail - self.center
-        scores = np.einsum("i,ij->j", features, self.weights)
+        features *= 15 / max(np.linalg.norm(features), 1e-5)
+        hidden = np.maximum(0, np.einsum("ij,j->i", self.hidden, features) + self.bias)
+        logits = np.einsum("ij,j->i", self.output, hidden) + self.offset
+        scores, mechanical = np.split(logits, [len(self.classes)])
+        # The last output represents everything outside the specialist's families.
+        # Rerank mechanical alternatives only when the expert also recognizes the group.
+        if mechanical.argmax() != len(mechanical) - 1:
+            scores[self.focus] += .4 * (mechanical[:-1] - mechanical[-1])
+        weights = np.exp((scores - scores.max()) / 1.5)
+        scores = weights / weights.sum()
         top, second = scores.argsort()[-2:][::-1]
         return Vote(self.classes[top], float(scores[top]), float(scores[top] - scores[second]))
 
@@ -68,11 +79,11 @@ class GalleryAgent:
 
 def reconcile(model: Vote, nearby: Vote, detail: Vote | None) -> str | None:
     """Request independent support for weak scores. A disagreement can end in a retake."""
-    if model.strength >= .21 and model.margin >= .12:
+    if model.strength >= .58 and model.margin >= .2:
         return model.family
-    if nearby.family == model.family and nearby.strength >= .71 and model.strength >= .095:
+    if nearby.family == model.family and nearby.strength >= .71 and model.strength >= .35:
         return model.family
-    if detail and detail.family == model.family and model.strength >= .145 and model.margin >= .035:
+    if detail and detail.family == model.family and model.strength >= .38 and model.margin >= .09:
         return model.family
     if nearby.strength >= .86 and nearby.margin >= 4 and detail and detail.family == nearby.family:
         return nearby.family
@@ -96,8 +107,8 @@ class VisualPlanner:
     def __init__(self, folder: Path):
         catalog = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
         with np.load(folder / "catalog.npz", allow_pickle=False) as model:
-            self.classifier = FamilyAgent(model)
             self.gallery = GalleryAgent(model, catalog["records"])
+        self.classifier = FamilyAgent(folder / "mechanical.npz")
         self.catalog = CatalogAgent(catalog["entries"])
 
     def review(self, scene: np.ndarray, detail: np.ndarray) -> Review:
@@ -105,12 +116,12 @@ class VisualPlanner:
         nearby, best = self.gallery.search(scene)
         evidence = [
             AgentFinding(Agent.FAMILY, Subject.FAMILY, "Proposed family from the photo and crop.",
-                         "CLIP linear classifier", model.family),
+                         "CLIP + mechanical expert", model.family),
             AgentFinding(Agent.GALLERY, Subject.NEIGHBORS, "Most common family among seven distinct catalog items.",
                          "CLIP similarity", nearby.family),
         ]
         retry = None
-        if model.family != nearby.family or model.margin < .12:
+        if model.family != nearby.family or model.margin < .2:
             retry, close = self.gallery.search(detail)
             evidence.append(AgentFinding(Agent.GALLERY, Subject.DETAIL, "Second search using the isolated part.",
                                          "CLIP crop similarity", retry.family))
