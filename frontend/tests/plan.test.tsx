@@ -18,7 +18,7 @@ afterEach(() => void vi.unstubAllEnvs());
 
 test("the results say what comes next, and why", async () => {
   await openAt(answers.certificate_confirmed);
-  expect(stage()).toMatch(/^Next: Photograph the part\. The papers do not fit/);
+  expect(stage()).toMatch(/^Next: Photograph the part with its tag\. The papers do not fit/);
 });
 
 test("the whole plan is one press away: what is done, what comes next, and what is left", async () => {
@@ -150,7 +150,7 @@ test("when photos fail again and again, the message says what to do differently"
   const later: Inspection = { ...answers.opened, plan: { ...usual!, advice: ADVICE } };
   let photos = 0;
   const page = await openWorksheet({
-    open: async () => answers.opened, load: async () => (photos > 1 ? later : answers.opened),
+    whyNoPartPhotos: async () => "", open: async () => answers.opened, load: async () => (photos > 1 ? later : answers.opened),
     upload: async () => { photos += 1; throw new Refused("No QR code was found.", 422); },
   });
   await page.choose();

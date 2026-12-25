@@ -94,6 +94,11 @@ def new_app(errors: Mapping[type[Exception], int], *gates: Middleware) -> FastAP
     return app
 
 
+def configuration(reads_part_photos: bool) -> dict[str, object]:
+    """What the worksheet asks before it opens its camera."""
+    return {"mode": "drill", **({"part_photos": True} if reads_part_photos else {})}
+
+
 def add_pages(app: FastAPI, name: str) -> None:
     """`name` is the folder in frontend/dist: the pages of the app and of the demo reach their cases differently."""
     folder = PAGES / name

@@ -47,7 +47,6 @@ SOURCE_LABELS = {CaptureSource.FIXTURE: "Training fixture", CaptureSource.UPLOAD
 # "Part confirmed" would read like an approval. The inspector confirms a photo, never the part.
 CONFIRMED = {CaptureKind.TAG: "Tag", CaptureKind.CERTIFICATE: "Certificate", CaptureKind.PART: "Part photo"}
 REJECTED = {**CONFIRMED, CaptureKind.TAG: "Tag reading", CaptureKind.CERTIFICATE: "Certificate reading"}
-ONLY_KIND = {Stage.AWAITING_TAG: CaptureKind.TAG, Stage.AWAITING_CERTIFICATE: CaptureKind.CERTIFICATE}
 
 
 class CorrectionError(ValueError):
@@ -83,15 +82,27 @@ def merge_corrections(raw: Identifiers, corrections: Identifiers | None) -> Iden
     return Identifiers(part, serial, raw.description)
 
 
-def _unreadable(now: Snapshot, kind: CaptureKind) -> int:
-    """Photos since the last confirmed one that left no record, only an event.
+def _shows_its_tag(photo: Capture) -> bool:
+    """A photo of the part has numbers when exactly one readable tag lies beside it."""
+    return photo.kind is CaptureKind.PART and None not in (photo.raw.part, photo.raw.serial)
 
-    The event does not say what the photo was of, so it counts only while there is one kind of photo to take.
-    """
-    if ONLY_KIND.get(now.inspection.stage) is not kind:
-        return 0
+
+def _with_its_tag(photo: Capture) -> tuple[Capture, Capture]:
+    """A confirmed photo of the part, and the tag in it as a reading of its own. Corrections are about the tag."""
+    tag = replace(photo, id=uuid.uuid4().hex[:16], kind=CaptureKind.TAG, reason="Read from the photo of the part.",
+                  crop_sha256=None, crop_ref=None, agent_findings=())
+    return replace(photo, confirmed=photo.raw), tag
+
+
+def _unreadable(kind: CaptureKind) -> str:
+    """The event for a photo that could not be read. It leaves no other record."""
+    return f"{kind}_unreadable"
+
+
+def _count_unreadable(now: Snapshot, kind: CaptureKind) -> int:
+    """Photos of this kind that could not be read since the last confirmed photo."""
     latest = takewhile(lambda event: event.type != "capture_confirmed", reversed(now.events))
-    return sum(event.type == "capture_unreadable" for event in latest)
+    return sum(event.type == _unreadable(kind) for event in latest)
 
 
 class InspectionService:
@@ -162,7 +173,7 @@ class InspectionService:
         try:
             examination = self._examiner.examine(kind, data, facts)
         except CaptureError as error:
-            self.note(inspection_id, "capture_unreadable", f"{SOURCE_LABELS[source]}: {error}")
+            self.note(inspection_id, _unreadable(kind), f"{SOURCE_LABELS[source]}: {error}")
             raise
         capture_id = uuid.uuid4().hex[:16]
         stored = self._store(inspection_id, capture_id, data, examination)
@@ -181,17 +192,23 @@ class InspectionService:
         with self._db.transaction() as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             candidate = self._active(db, item, capture_id)
-            if corrections and candidate.kind is CaptureKind.PART:
+            before = self._confirmed_kinds(db, inspection_id)
+            gives_tag = CaptureKind.TAG not in before and _shows_its_tag(candidate)
+            if corrections and candidate.kind is CaptureKind.PART and not gives_tag:
                 raise CorrectionError("There is nothing to correct in a part photo. Confirm it or retake it.")
             confirmed = merge_corrections(candidate.raw, corrections)
-            target = next_stage(item.stage, Command.CONFIRM, candidate.kind)
-            repo.update_capture(db, replace(candidate, status=CaptureStatus.CONFIRMED, confirmed=confirmed,
-                                            confirmed_at=now))
+            photo = replace(candidate, status=CaptureStatus.CONFIRMED, confirmed=confirmed, confirmed_at=now)
+            detail = f"{CONFIRMED[candidate.kind]} confirmed by the inspector"
+            if gives_tag:
+                photo, tag = _with_its_tag(photo)
+                repo.insert_capture(db, tag)
+                detail += ", with the tag beside the part"
+            repo.update_capture(db, photo)
             changed = [name for name in ("part", "serial")
                        if getattr(confirmed, name) != getattr(candidate.raw, name)]
-            detail = f"{CONFIRMED[candidate.kind]} confirmed by the inspector."
-            if changed:
-                detail += f" Corrected: {', '.join(changed)}."
+            detail += f". Corrected: {', '.join(changed)}." if changed else "."
+            target = next_stage(item.stage, Command.CONFIRM, candidate.kind,
+                                {*before, candidate.kind, *([CaptureKind.TAG] if gives_tag else [])})
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_confirmed",
                               detail, now, item.stage, target)
             self._refresh(db, inspection_id, now)
@@ -201,11 +218,8 @@ class InspectionService:
         with self._db.transaction() as db:
             now, item = self._clock(), repo.get_inspection(db, inspection_id)
             candidate = self._active(db, item, capture_id)
-            target = next_stage(item.stage, Command.RETAKE, candidate.kind)
-            reviewed = any(c.kind is CaptureKind.CERTIFICATE and c.status is CaptureStatus.CONFIRMED
-                           for c in repo.list_captures(db, inspection_id))
-            if candidate.kind is CaptureKind.CERTIFICATE and reviewed:
-                target = Stage.REVIEW_READY  # a replacement was rejected; the confirmed certificate stands
+            target = next_stage(item.stage, Command.RETAKE, candidate.kind,
+                                self._confirmed_kinds(db, inspection_id))
             repo.reject_capture(db, candidate)
             repo.append_event(db, replace(item, stage=target, active_capture_id=None), "capture_retaken",
                               f"{REJECTED[candidate.kind]} rejected. Retake requested.", now,
@@ -239,8 +253,8 @@ class InspectionService:
     def _situation(self, now: Snapshot, judgement: Judgement | None) -> Situation:
         tag, certificate, part = (now.confirmed(kind) for kind in
                                   (CaptureKind.TAG, CaptureKind.CERTIFICATE, CaptureKind.PART))
-        tries = {kind: count_tries([photo for photo in now.captures if photo.kind is kind], _unreadable(now, kind))
-                 for kind in CaptureKind}
+        tries = {kind: count_tries([photo for photo in now.captures if photo.kind is kind],
+                                   _count_unreadable(now, kind)) for kind in CaptureKind}
         return Situation(now.inspection.stage, tag, certificate, part, judgement, tries,
                          is_in_notice=any(finding.result is Result.IN_SCOPE for finding in now.findings),
                          reads_part_photos=self.reads_part_photos)
@@ -263,6 +277,11 @@ class InspectionService:
     def _require_capture(item: Inspection, kind: CaptureKind) -> None:
         if not can_capture(item.stage, kind):
             raise WorkflowError(f"A {kind} capture is not expected while the inspection is {item.stage}.")
+
+    @staticmethod
+    def _confirmed_kinds(db: Connection, inspection_id: str) -> set[CaptureKind]:
+        return {photo.kind for photo in repo.list_captures(db, inspection_id)
+                if photo.status is CaptureStatus.CONFIRMED}
 
     @staticmethod
     def _active(db: Connection, item: Inspection, capture_id: str) -> Capture:

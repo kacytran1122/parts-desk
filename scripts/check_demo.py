@@ -15,10 +15,18 @@ import urllib.error
 import urllib.request
 from typing import Callable  # noqa: UP035 - Python 3.9
 
-from check_deployment import Server, expect, failure, wait_until_healthy
+from check_deployment import (
+    CONFIGURATION,
+    TRAINING_TAG,
+    Server,
+    check_the_part,
+    expect,
+    failure,
+    numbers,
+    wait_until_healthy,
+)
 
 PHOTO_LIMIT = 12 * 1024 * 1024
-TRAINING_TAG = ("1856M94P01", "00482")
 
 
 class Demo(Server):
@@ -44,10 +52,10 @@ def status_of(ask: Callable[..., object], *values: object) -> int:
     return 200
 
 
-def read_training_photo(demo: Demo, name: str) -> dict:
-    photo, start = demo.page(f"/static/fixtures/{name}.png"), time.monotonic()
-    answer = demo.read("tag" if name == "tag" else "certificate", photo)
-    print(f"    {name} photo read in {time.monotonic() - start:.1f} s")
+def read_training_photo(demo: Demo, kind: str, file: str) -> dict:
+    photo, start = demo.page(f"/static/fixtures/{file}"), time.monotonic()
+    answer = demo.read(kind, photo)
+    print(f"    {file} read in {time.monotonic() - start:.1f} s")
     return answer
 
 
@@ -59,11 +67,14 @@ def walk(demo: Demo) -> None:
     expect("the worksheet keeps inspections in the browser", b"/api/analyze/" in demo.page("/static/assets/desk.js"),
            True)
 
-    tag = read_training_photo(demo, "tag")
-    expect("the tag is read", (tag["part"], tag["serial"]), TRAINING_TAG)
-    expect("another serial number on the certificate is noticed", read_training_photo(demo, "mismatch")["serial"],
-           "00428")
-    certificate = read_training_photo(demo, "missing")
+    expect("part photos are switched on", json.loads(demo.page("/api/config")), CONFIGURATION)
+    part = read_training_photo(demo, "part", "part.jpg")
+    check_the_part(part["findings"])
+    expect("the same photo gives the numbers of the tag", numbers(part), TRAINING_TAG)
+    expect("the tag alone is read too", numbers(read_training_photo(demo, "tag", "tag.png")), TRAINING_TAG)
+    expect("another serial number on the certificate is noticed",
+           read_training_photo(demo, "certificate", "mismatch.png")["serial"], "00428")
+    certificate = read_training_photo(demo, "certificate", "missing.png")
     expect("a missing section is noticed, with a picture of the place",
            (certificate["status"], bool(certificate["footer"])), ("missing", True))
 

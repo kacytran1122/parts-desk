@@ -33,6 +33,28 @@ test("another tab's change that arrives during an action waits for the end of th
   expect(page.value("Confirm tag reading", "Serial number")).toBe("00482");
 });
 
+test.each([
+  ["Scan only the tag", answers.opened, answers.scan_confirmed, "Scan the certificate"],
+  ["Scan the part again", answers.part_confirmed, { ...answers.part_confirmed, stage: "closed" as const }, null],
+  ["Scan only the tag", answers.opened, answers.part_confirmed, null],
+])("what the camera was told to look for ends with its step: %s", async (choice, first, then, title) => {
+  const page = await openWorksheet({
+    load: firstThen(first, async () => ({ ...then, last_seq: 99 })), memory, whyNoPartPhotos: async () => "", crop: async () => new Blob([]),
+  });
+  await page.press(choice);
+  await comeBack();
+  expect(screen.queryByRole("heading", { name: /^Scan the/ })?.textContent ?? null).toBe(title);
+});
+
+test("what the camera was told to look for stays while the step is the same", async () => {
+  const page = await openWorksheet({
+    load: firstThen(answers.opened, async () => ({ ...answers.opened, last_seq: 99 })), memory, whyNoPartPhotos: async () => "",
+  });
+  await page.press("Scan only the tag");
+  await comeBack();
+  expect(page.card("Scan the tag")).toBeDefined();
+});
+
 test("a late answer about the last inspection never takes the place of the new one", async () => {
   const late = later();
   const page = await openWorksheet({ load: firstThen(answers.opened, () => late.promise), memory });

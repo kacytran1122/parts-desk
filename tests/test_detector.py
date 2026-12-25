@@ -59,16 +59,20 @@ def test_a_plate_on_a_part_is_reported_next_to_the_part() -> None:
 
 
 @pytest.mark.parametrize("part_score,plate_score,counts", [
-    (0.76, 0.59, (1, 0)), (0.3, 0.9, (0, 1)), (0.61, 0.65, (1, 0)), (0.2, 0.3, (0, 1))],
-    ids=["part", "plate", "nearly equal, so a part", "too weak for a part"])
+    (0.76, 0.59, (1, 0)), (0.3, 0.9, (0, 1)), (0.61, 0.65, (1, 0)), (0.18, 0.31, (0, 1)), (0.1, 0.35, (0, 1))],
+    ids=["part", "plate", "nearly equal, so a part", "both weak, but clearly a plate", "too weak for a part"])
 def test_one_object_is_either_a_part_or_a_plate(part_score: float, plate_score: float, counts: tuple[int, int]) -> None:
     seen = FakeSession(({"steel ring": part_score, "manufacturer plate": plate_score}, (100, 180, 300, 380), "round"))
     parts, plates = PartDetector(seen).detect(PHOTO)
     assert (len(parts), len(plates)) == counts
 
 
-def test_weak_candidates_are_ignored() -> None:
-    assert PartDetector(FakeSession(({"tube": 0.2}, (100, 180, 300, 380), "box"))).detect(PHOTO) == ((), ())
+@pytest.mark.parametrize("name,too_weak,enough", [("tube", 0.14, 0.16), ("manufacturer plate", 0.24, 0.26)])
+def test_a_plate_has_to_be_seen_more_clearly_than_a_part(name: str, too_weak: float, enough: float) -> None:
+    """A missed part cannot be measured. A wrong one is outlined, and the inspector sees that it is wrong."""
+    seen = [PartDetector(FakeSession(({name: score}, (100, 180, 300, 380), "box"))).detect(PHOTO)
+            for score in (too_weak, enough)]
+    assert [len(parts) + len(plates) for parts, plates in seen] == [0, 1]
 
 
 def test_the_outline_follows_the_part_and_not_its_box() -> None:

@@ -1,7 +1,7 @@
 // What the worksheet knows and does. The components only show it.
 // One action runs at a time, and afterwards the page shows the case as the server has it.
 import { Refused } from "../backends/answer";
-import type { Backend, Capture, Corrections, Inspection, Kind, Plan, Task } from "../backends/types";
+import type { Backend, Capture, Corrections, Inspection, Kind, Plan, Stage, Task } from "../backends/types";
 import { type Sample, TRAINING_PHOTOS } from "./scenes";
 
 const SAVED_CASE = "parts-desk-2-case";
@@ -13,6 +13,8 @@ const SIGN_IN_NEEDED = 401;
 const SIGN_IN_ERRORS = new Set([SIGN_IN_NEEDED, 429]);
 const NOT_FOUND = 404;
 const NOT_USABLE = 422;
+/** The stages in which the inspector can choose what to photograph. In the others, the step itself says it. */
+const STAGES_WITH_A_CHOICE: ReadonlySet<Stage> = new Set(["awaiting_tag", "review_ready"]);
 
 /** The inspector's own photo. While it is being read, it has no reading yet. */
 interface Photo {
@@ -28,7 +30,7 @@ export interface SheetState {
   earlier: Inspection | null;
   /** Whether the inspector only visits this inspection. The one that they work on is then `earlier`. */
   isVisit: boolean;
-  /** What to photograph after both papers: the part, or the certificate once more. */
+  /** What the inspector chose to photograph: only the tag at the start, or something once more after both papers. */
   extra: Kind | null;
   photo: Photo | null;
   /** What the status line says. */
@@ -43,15 +45,25 @@ export interface SheetState {
   next: { place: string } | null;
 }
 
-/** What the camera looks for now. Nothing, while a reading waits for the inspector. */
-export function subjectOf({ inspection, extra }: Pick<SheetState, "inspection" | "extra">): Kind | null {
-  if (!inspection || inspection.stage === "awaiting_tag") return "tag";
-  if (inspection.stage === "awaiting_certificate") return "certificate";
-  return inspection.stage === "review_ready" ? extra : null;
-}
-
 /** What the planner puts next. Nothing once the inspection is closed, or where nobody plans. */
 export const nextTask = (plan: Plan | null | undefined): Task | undefined => plan?.tasks.find(({ status }) => status === "next");
+
+type Aim = Pick<SheetState, "inspection" | "extra"> & Partial<Pick<SheetState, "noPartPhotos">>;
+
+/** What the camera looks for now. Nothing, while a reading waits for the inspector. */
+export function subjectOf({ inspection, extra, noPartPhotos }: Aim): Kind | null {
+  const stage = inspection ? inspection.stage : "awaiting_tag";
+  if (stage === "awaiting_certificate") return "certificate";
+  if (stage === "review_ready") return extra;
+  if (stage !== "awaiting_tag") return null;
+  if (noPartPhotos) return "tag";
+  // The object comes first. Its tag is needed alone only when the photo of the part did not show its numbers.
+  return extra ?? nextTask(inspection?.plan)?.photo ?? (inspection?.part ? "tag" : "part");
+}
+
+/** What another tab or the server has now. A choice for the camera ends with the step that it was made in. */
+const asItIsNow = (latest: Inspection, { extra, inspection }: SheetState): Partial<SheetState> =>
+  ({ inspection: latest, extra: latest.stage === inspection?.stage ? extra : null });
 
 /** A message about a photo that failed, and how to take a better one if several of the same thing have failed. */
 function withAdvice(message: string, kind: Kind | null, { plan }: Inspection): string {
@@ -120,20 +132,22 @@ export class Worksheet {
     return this.#busy;
   }
 
-  takeSample = (button: string, { name, file }: Sample) => this.#onPhoto(button, () =>
-    this.#read(`${TRAINING_PHOTOS}/${file}`, (id) => this.#backend.takeSample(id, name)));
+  takeSample = (button: string, kind: Kind, { name, file }: Sample) => this.#onPhoto(button, () =>
+    this.#read(kind, `${TRAINING_PHOTOS}/${file}`, (id) => this.#backend.takeSample(id, name)));
 
   /** Send a photo: a file, or the one that the camera takes now. */
   upload = (button: string, kind: Kind, source: Blob | (() => Promise<Blob>)) => this.#onPhoto(button, async () => {
     const photo = typeof source === "function" ? await source() : source;
-    return this.#read(URL.createObjectURL(photo), (id) => this.#backend.upload(id, kind, photo));
+    return this.#read(kind, URL.createObjectURL(photo), (id) => this.#backend.upload(id, kind, photo));
   });
 
   confirm = (captureId: string, corrections: Corrections) =>
     this.#onCase("confirm", ({ id }) => this.#backend.confirm(id, captureId, corrections), null);
   /** Reject a reading. The camera then waits for a better photo of the same thing. */
-  retake = ({ id: captureId, kind }: Capture) =>
-    this.#onCase("retake", ({ id }) => this.#backend.retake(id, captureId), kind);
+  retake = ({ id: captureId, kind }: Capture) => {
+    const isFirstScan = kind === "part" && !this.#state.inspection?.certificate; // the plan knows when the tag alone is better
+    return this.#onCase("retake", ({ id }) => this.#backend.retake(id, captureId), isFirstScan ? null : kind);
+  };
   close = () => this.#onCase("close", ({ id }) => this.#backend.close(id));
   exportReport = () => this.#onCase("export", async ({ id }) => saveAs(`parts-desk-${id}.json`, await this.#backend.report(id)));
 
@@ -141,9 +155,9 @@ export class Worksheet {
 
   /** Go on with the inspection that was on this page before. A finished one makes room for the camera. */
   restore = () => this.#perform("", async () => {
+    await this.#askAboutPartPhotos().catch(() => {}); // the next photo asks again, and then says what is wrong
     const id = this.#withMemory((memory) => memory.getItem(SAVED_CASE));
     if (!id) return undefined;
-    await this.#askAboutPartPhotos();
     const found = await this.#loadSaved(id);
     if (this.#state.inspection || !isFinished(found) || !cameByLink()) return found;
     this.#show({ earlier: found });
@@ -160,7 +174,7 @@ export class Worksheet {
     const place = nextPlace(found, null, null) ?? "review";
     this.#turnTo(place, { inspection: found, earlier: earlier ?? inspection, isVisit: true, extra: null });
   };
-  /** Open the camera again after both papers, or go back to the results. */
+  /** Point the camera at something else, or go back to the results. */
   photograph = (extra: Kind | null) => this.#turnTo(extra ? "camera-title" : "review", { extra });
   /** Put this inspection aside. The next photo opens a new one. */
   startOver = () => {
@@ -176,7 +190,7 @@ export class Worksheet {
     const latest = await this.#backend.load(shown.id).catch(() => null); // the next action reports any problem
     const isNewer = latest && latest.last_seq > shown.last_seq;
     if (!isNewer || this.#busy || this.#state.inspection !== shown) return;
-    this.#show({ inspection: latest });
+    this.#show(asItIsNow(latest, this.#state));
   };
 
   /** The address of one picture. It is fetched once and kept while its photo is on the page. */
@@ -221,8 +235,10 @@ export class Worksheet {
   }
 
   /** Show a photo while the server reads it. The first one opens the inspection. */
-  async #read(address: string, send: (id: string) => Promise<Inspection>) {
+  async #read(kind: Kind, address: string, send: (id: string) => Promise<Inspection>) {
     this.#show({ photo: { address, captureId: null } });
+    await this.#askAboutPartPhotos();
+    if (kind === "part" && this.#state.noPartPhotos) throw new Error(this.#state.noPartPhotos);
     const { id } = this.#state.inspection ?? await this.#openCase();
     const now = await send(id);
     if (this.#state.isVisit) return now; // the inspection on the desk keeps its place
@@ -233,7 +249,6 @@ export class Worksheet {
   }
 
   async #openCase() {
-    await this.#askAboutPartPhotos();
     const opened = await this.#backend.open();
     this.#show({ inspection: opened });
     return opened;
@@ -245,7 +260,7 @@ export class Worksheet {
     } catch (error) {
       if (!(error instanceof Refused) || error.status !== NOT_FOUND) throw error;
       this.#withMemory((memory) => memory.removeItem(SAVED_CASE));
-      throw new Error("Your last inspection is no longer here. Scan a tag to start a new one.", { cause: error });
+      throw new Error("Your last inspection is no longer here. Take a photo to start a new one.", { cause: error });
     }
   }
 
@@ -270,7 +285,7 @@ export class Worksheet {
     try {
       const now = (await step()) ?? before;
       const photo = photoAfter(this.#state.photo, now, before);
-      const wanted = now?.stage === "review_ready" ? extra : null; // before that, the step itself says what to look for
+      const wanted = now && STAGES_WITH_A_CHOICE.has(now.stage) ? extra : null;
       changes = { inspection: now, extra: wanted, photo, message: "", ...(button && now && afterwards(now, before, wanted)) };
     } catch (error) {
       changes = await this.#afterProblem(error);
@@ -291,7 +306,8 @@ export class Worksheet {
     const latest = await this.#backend.load(inspection.id).catch(() => null); // the inspector already gets the first error
     if (!latest) return { message, photo };
     const isBadPhoto = isAboutPhoto && status === NOT_USABLE;
-    return { message: isBadPhoto ? withAdvice(message, subjectOf(this.#state), latest) : message, photo, inspection: latest };
+    const reason = isBadPhoto ? withAdvice(message, subjectOf(this.#state), latest) : message;
+    return { message: reason, photo, ...asItIsNow(latest, this.#state) };
   }
 
   /** Ask once whether photos of the part can be checked here. The answer needs the operator's sign-in. */

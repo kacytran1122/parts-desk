@@ -101,8 +101,9 @@ _PHOTOS = {
     CaptureKind.CERTIFICATE: _Photo(
         Stage.CONFIRMING_CERTIFICATE, "Check the certificate reading", "Photograph the release certificate",
         "Text reader", "Show all four corner squares, without a shadow or glare."),
-    CaptureKind.PART: _Photo(Stage.CONFIRMING_PART, "Check the part photo", "Photograph the part", "Part detector",
-                             "Lay the tag flat beside the part, and show all of both."),
+    CaptureKind.PART: _Photo(
+        Stage.CONFIRMING_PART, "Check the part photo", "Photograph the part with its tag", "Part detector",
+        "Lay the tag flat beside the part, and show all of both."),
 }
 
 
@@ -113,6 +114,28 @@ def _photograph(now: Situation, kind: CaptureKind, confirmed: Capture | None, re
     if confirmed:
         return Task(kind, photo.title, "Confirmed by the inspector.", photo.who, Status.DONE)
     return Task(kind, photo.title, reason, photo.who, photo=kind)
+
+
+def _another_part_photo_may_help(now: Situation) -> bool:
+    return now.reads_part_photos and not now.tried(CaptureKind.PART).are_enough
+
+
+def _starts_with_the_part(now: Situation) -> bool:
+    if now.part:
+        return now.tag is None or now.part.captured_at <= now.tag.captured_at
+    if now.tag or now.stage is Stage.CONFIRMING_TAG:
+        return False
+    return now.stage is Stage.CONFIRMING_PART or _another_part_photo_may_help(now)
+
+
+def _part_or_tag(now: Situation) -> tuple[Task, ...]:
+    """The object comes first, and the tag beside it saves a photo. Where that does not work, the tag is enough."""
+    tag = _photograph(now, CaptureKind.TAG, now.tag, "Its code says which part this is.")
+    if not _starts_with_the_part(now):
+        return (tag,)
+    part = _photograph(now, CaptureKind.PART, now.part, "One photo shows the part and the numbers on its tag.")
+    has_both = now.part is None or (now.tag is not None and now.tag.is_same_photo(now.part))
+    return (part,) if has_both else (part, tag)
 
 
 def _compare(now: Situation) -> Task:
@@ -143,13 +166,9 @@ def _why_the_part(now: Situation) -> str:
     return "Nobody has looked at the part itself yet."
 
 
-def _another_part_photo_may_help(now: Situation) -> bool:
-    return now.reads_part_photos and not now.tried(CaptureKind.PART).are_enough
-
-
 def _part(now: Situation) -> Task | None:
     waits = now.stage is Stage.CONFIRMING_PART
-    if not (waits or now.part or _another_part_photo_may_help(now)):
+    if _starts_with_the_part(now) or not (waits or now.part or _another_part_photo_may_help(now)):
         return None
     return _photograph(now, CaptureKind.PART, now.part, _why_the_part(now))
 
@@ -161,7 +180,7 @@ def _part_again(now: Situation) -> Task | None:
     points = (*now.judgement.disagreements, *now.judgement.open_questions)
     reason = next((point.statement for point in points if point.subject in {Subject.PART_TAG, Subject.UNREAD_CODES}),
                   None)
-    if _differ(now.tag, now.part):
+    if _has_another_tag(now):
         reason = "The tag beside the part has other numbers. Make sure that it is this part's own tag."
     if reason is None:
         return None
@@ -179,6 +198,10 @@ def _differ(left: Capture, right: Capture) -> bool:
     return any(one and other and one != other for one, other in pairs)
 
 
+def _has_another_tag(now: Situation) -> bool:
+    return now.part is not None and not now.tag.is_same_photo(now.part) and _differ(now.tag, now.part)
+
+
 def _issuer(now: Situation) -> Task | None:
     if Subject.ISSUER_FOOTER in {point.subject for point in now.judgement.disagreements}:
         reason = "A section of the certificate is missing. The request to the issuer is ready to copy."
@@ -186,7 +209,7 @@ def _issuer(now: Situation) -> Task | None:
         reason = "The two papers give different numbers. Only the issuer can say which part it released."
     elif Subject.DESCRIPTION in {point.subject for point in now.judgement.open_questions}:
         reason = "Block 7 does not read as the FAA notice says. Only the issuer can say whether the form is its own."
-    elif now.part and _differ(now.tag, now.part) and not _another_part_photo_may_help(now):
+    elif _has_another_tag(now) and not _another_part_photo_may_help(now):
         reason = ("The tag beside the part gives other numbers than the papers. Only the issuer can say which part it "
                   "released.")
     elif _doubt(now) and now.tried(CaptureKind.CERTIFICATE).are_enough:
@@ -220,7 +243,7 @@ def _after_failures(now: Situation, task: Task) -> Task:
 
 def make_plan(now: Situation) -> Plan:
     """What waits for the inspector comes next. Otherwise what another photo can settle, then what only a person can."""
-    papers = (_photograph(now, CaptureKind.TAG, now.tag, "Its code says which part this is."),
+    papers = (*_part_or_tag(now),
               _photograph(now, CaptureKind.CERTIFICATE, now.certificate,
                           "Its numbers and its footer have to fit the tag and the issuer's template."),
               _compare(now))

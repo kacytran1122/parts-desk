@@ -1,6 +1,6 @@
 {
  "opened": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "awaiting_tag",
@@ -43,13 +43,18 @@
    "advice": null,
    "tasks": [
     {
-     "name": "tag",
-     "title": "Photograph the part tag",
-     "reason": "Its code says which part this is.",
-     "who": "QR reader",
+     "name": "part",
+     "title": "Photograph the part with its tag",
+     "reason": "One photo shows the part and the numbers on its tag.",
+     "who": "Part detector",
      "status": "next",
-     "photo": "tag",
-     "reference": null
+     "photo": "part",
+     "reference": {
+      "title": "The part number is marked on the part",
+      "text": "Makers of replacement articles under an FAA approval (PMA or TSO) must mark the part number on them, permanently and legibly.",
+      "source": "14 CFR 45.15(a) and (b)",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-45/subpart-B/section-45.15"
+     }
     },
     {
      "name": "certificate",
@@ -113,21 +118,1415 @@
    }
   ]
  },
- "tag_waiting": {
+ "scan_waiting": {
   "id": "000000010000",
+  "mode": "drill",
+  "training_case": "judging",
+  "stage": "confirming_part",
+  "operator": "inspector",
+  "created_at": 1750000000.0,
+  "updated_at": 1750000001.0,
+  "review_status": "awaiting_evidence",
+  "pending": {
+   "id": "0000000200000000",
+   "kind": "part",
+   "source": "training_fixture",
+   "status": "pending",
+   "captured_at": 1750000001.0,
+   "confirmed_at": null,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": null,
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "The part looks like a cylinder. The name is only a hint.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "part_agent",
+     "subject": "part",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "part_tag",
+     "claim": "The tag in the photo reads part 1856M94P01, serial 00482.",
+     "value": "1856M94P01 / 00482",
+     "confidence": null,
+     "source": "OpenCV QR reader",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "8955b86b30fd39fe605e65bbee8f0109896fd7c0d1d56700ab1961f7b32172c4"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "size",
+     "claim": "About 48 mm wide and 36 mm high, if the part is round, stands upright and the tag lies flat beside it. This is a rough estimate, not a measurement.",
+     "value": "48 \u00d7 48 \u00d7 36 mm",
+     "confidence": null,
+     "source": "QR code as a ruler, with camera data",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+    }
+   ]
+  },
+  "tag": null,
+  "certificate": null,
+  "part": null,
+  "latest_certificate_attempt": null,
+  "findings": [
+   {
+    "check": "identifier_agreement",
+    "result": "awaiting_evidence",
+    "capture_ids": [],
+    "values": {},
+    "rule": null
+   },
+   {
+    "check": "issuer_template",
+    "result": "awaiting_evidence",
+    "capture_ids": [],
+    "values": {},
+    "rule": "PD-GE-FOOTER@1"
+   },
+   {
+    "check": "faa_notice_scope",
+    "result": "awaiting_evidence",
+    "capture_ids": [],
+    "values": {},
+    "rule": "PD-GE-FOOTER@1"
+   }
+  ],
+  "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether a part and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "part",
+     "title": "Check the part photo",
+     "reason": "Nothing counts before you have confirmed it.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Its numbers and its footer have to fit the tag and the issuer's template.",
+     "who": "Text reader",
+     "status": "open",
+     "photo": "certificate",
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
+  "rule": {
+   "id": "PD-GE-FOOTER",
+   "version": 1,
+   "notice_id": "2023-AAE-EHL-20230801-713",
+   "source_url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713",
+   "scope": "GE bushing 1856M94P01 sold by AOG Technics to TAP Maintenance & Engineering. Falsified paperwork characteristics include missing User/Installer Responsibilities language.",
+   "predicates": {
+    "expected_section": "User/Installer Responsibilities",
+    "notice_buyer": "TAP Maintenance & Engineering",
+    "notice_supplier": "AOG Technics",
+    "part_number": "1856M94P01"
+   }
+  },
+  "issuer_draft": null,
+  "human_determination": "An inspector determines installation eligibility. This report approves nothing.",
+  "last_seq": 2,
+  "events": [
+   {
+    "seq": 1,
+    "at": 1750000000.0,
+    "type": "inspection_opened",
+    "from_stage": null,
+    "to_stage": "awaiting_tag",
+    "detail": "Training inspection opened."
+   },
+   {
+    "seq": 2,
+    "at": 1750000001.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_tag",
+    "to_stage": "confirming_part",
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
+   }
+  ]
+ },
+ "scan_confirmed": {
+  "id": "000000010000",
+  "mode": "drill",
+  "training_case": "judging",
+  "stage": "awaiting_certificate",
+  "operator": "inspector",
+  "created_at": 1750000000.0,
+  "updated_at": 1750000002.0,
+  "review_status": "awaiting_evidence",
+  "pending": null,
+  "tag": {
+   "id": "0000000300000000",
+   "kind": "tag",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "Read from the photo of the part.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": null,
+   "has_crop": false,
+   "agent_findings": []
+  },
+  "certificate": null,
+  "part": {
+   "id": "0000000200000000",
+   "kind": "part",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "The part looks like a cylinder. The name is only a hint.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "part_agent",
+     "subject": "part",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "part_tag",
+     "claim": "The tag in the photo reads part 1856M94P01, serial 00482.",
+     "value": "1856M94P01 / 00482",
+     "confidence": null,
+     "source": "OpenCV QR reader",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "8955b86b30fd39fe605e65bbee8f0109896fd7c0d1d56700ab1961f7b32172c4"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "size",
+     "claim": "About 48 mm wide and 36 mm high, if the part is round, stands upright and the tag lies flat beside it. This is a rough estimate, not a measurement.",
+     "value": "48 \u00d7 48 \u00d7 36 mm",
+     "confidence": null,
+     "source": "QR code as a ruler, with camera data",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+    }
+   ]
+  },
+  "latest_certificate_attempt": null,
+  "findings": [
+   {
+    "check": "identifier_agreement",
+    "result": "awaiting_evidence",
+    "capture_ids": [
+     "0000000300000000"
+    ],
+    "values": {},
+    "rule": null
+   },
+   {
+    "check": "issuer_template",
+    "result": "awaiting_evidence",
+    "capture_ids": [],
+    "values": {},
+    "rule": "PD-GE-FOOTER@1"
+   },
+   {
+    "check": "faa_notice_scope",
+    "result": "part_named_in_notice",
+    "capture_ids": [
+     "0000000300000000"
+    ],
+    "values": {
+     "buyer_verified": false,
+     "notice_part": "1856M94P01",
+     "part": "1856M94P01",
+     "supplier_verified": false
+    },
+    "rule": "PD-GE-FOOTER@1"
+   }
+  ],
+  "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "part",
+     "title": "Photograph the part with its tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "Part detector",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Its numbers and its footer have to fit the tag and the issuer's template.",
+     "who": "Text reader",
+     "status": "next",
+     "photo": "certificate",
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
+  "rule": {
+   "id": "PD-GE-FOOTER",
+   "version": 1,
+   "notice_id": "2023-AAE-EHL-20230801-713",
+   "source_url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713",
+   "scope": "GE bushing 1856M94P01 sold by AOG Technics to TAP Maintenance & Engineering. Falsified paperwork characteristics include missing User/Installer Responsibilities language.",
+   "predicates": {
+    "expected_section": "User/Installer Responsibilities",
+    "notice_buyer": "TAP Maintenance & Engineering",
+    "notice_supplier": "AOG Technics",
+    "part_number": "1856M94P01"
+   }
+  },
+  "issuer_draft": null,
+  "human_determination": "An inspector determines installation eligibility. This report approves nothing.",
+  "last_seq": 3,
+  "events": [
+   {
+    "seq": 1,
+    "at": 1750000000.0,
+    "type": "inspection_opened",
+    "from_stage": null,
+    "to_stage": "awaiting_tag",
+    "detail": "Training inspection opened."
+   },
+   {
+    "seq": 2,
+    "at": 1750000001.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_tag",
+    "to_stage": "confirming_part",
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
+   },
+   {
+    "seq": 3,
+    "at": 1750000002.0,
+    "type": "capture_confirmed",
+    "from_stage": "confirming_part",
+    "to_stage": "awaiting_certificate",
+    "detail": "Part photo confirmed by the inspector, with the tag beside the part."
+   }
+  ]
+ },
+ "paper_waiting": {
+  "id": "000000010000",
+  "mode": "drill",
+  "training_case": "judging",
+  "stage": "confirming_certificate",
+  "operator": "inspector",
+  "created_at": 1750000000.0,
+  "updated_at": 1750000003.0,
+  "review_status": "awaiting_evidence",
+  "pending": {
+   "id": "0000000400000000",
+   "kind": "certificate",
+   "source": "training_fixture",
+   "status": "pending",
+   "captured_at": 1750000003.0,
+   "confirmed_at": null,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "confirmed": null,
+   "corrected_fields": [],
+   "visibility": "section_present",
+   "reason": "The expected section heading was read in the footer.",
+   "observations": [
+    "User/lnstallerF",
+    "Responsibilities",
+    "Training text for the expected section."
+   ],
+   "original_sha256": "0959387d4bd69a540831651548246e78679d2379f426151531f57efd95cf49bc",
+   "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "paper_agent",
+     "subject": "description",
+     "claim": "Block 7 of the certificate gives a description.",
+     "value": "BUSHING SHRD(IGV)",
+     "confidence": 0.964,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "9fff25e2a9c307f7cb57af79ad58f243dc796240f82fe012f471bb21ac313722"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number",
+     "claim": "Block 8 of the certificate reads part number 1856M94P01.",
+     "value": "1856M94P01",
+     "confidence": 0.992,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "62013fe8cd46336333f2c60d6844bfaadb5190f1cd5bf3f2f6f2007f67af63ef"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number",
+     "claim": "Block 10 of the certificate reads serial number 00428.",
+     "value": "00428",
+     "confidence": 0.986,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "issuer_agent",
+     "subject": "issuer_footer",
+     "claim": "The expected section heading was read in the footer.",
+     "value": "section_present",
+     "confidence": 0.933,
+     "source": "Issuer template",
+     "text": [
+      "User/lnstallerF",
+      "Responsibilities",
+      "Training text for the expected section."
+     ],
+     "has_crop": true,
+     "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b"
+    }
+   ]
+  },
+  "tag": {
+   "id": "0000000300000000",
+   "kind": "tag",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "Read from the photo of the part.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": null,
+   "has_crop": false,
+   "agent_findings": []
+  },
+  "certificate": null,
+  "part": {
+   "id": "0000000200000000",
+   "kind": "part",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "The part looks like a cylinder. The name is only a hint.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "part_agent",
+     "subject": "part",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "part_tag",
+     "claim": "The tag in the photo reads part 1856M94P01, serial 00482.",
+     "value": "1856M94P01 / 00482",
+     "confidence": null,
+     "source": "OpenCV QR reader",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "8955b86b30fd39fe605e65bbee8f0109896fd7c0d1d56700ab1961f7b32172c4"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "size",
+     "claim": "About 48 mm wide and 36 mm high, if the part is round, stands upright and the tag lies flat beside it. This is a rough estimate, not a measurement.",
+     "value": "48 \u00d7 48 \u00d7 36 mm",
+     "confidence": null,
+     "source": "QR code as a ruler, with camera data",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+    }
+   ]
+  },
+  "latest_certificate_attempt": {
+   "id": "0000000400000000",
+   "kind": "certificate",
+   "source": "training_fixture",
+   "status": "pending",
+   "captured_at": 1750000003.0,
+   "confirmed_at": null,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "confirmed": null,
+   "corrected_fields": [],
+   "visibility": "section_present",
+   "reason": "The expected section heading was read in the footer.",
+   "observations": [
+    "User/lnstallerF",
+    "Responsibilities",
+    "Training text for the expected section."
+   ],
+   "original_sha256": "0959387d4bd69a540831651548246e78679d2379f426151531f57efd95cf49bc",
+   "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "paper_agent",
+     "subject": "description",
+     "claim": "Block 7 of the certificate gives a description.",
+     "value": "BUSHING SHRD(IGV)",
+     "confidence": 0.964,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "9fff25e2a9c307f7cb57af79ad58f243dc796240f82fe012f471bb21ac313722"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number",
+     "claim": "Block 8 of the certificate reads part number 1856M94P01.",
+     "value": "1856M94P01",
+     "confidence": 0.992,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "62013fe8cd46336333f2c60d6844bfaadb5190f1cd5bf3f2f6f2007f67af63ef"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number",
+     "claim": "Block 10 of the certificate reads serial number 00428.",
+     "value": "00428",
+     "confidence": 0.986,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "issuer_agent",
+     "subject": "issuer_footer",
+     "claim": "The expected section heading was read in the footer.",
+     "value": "section_present",
+     "confidence": 0.933,
+     "source": "Issuer template",
+     "text": [
+      "User/lnstallerF",
+      "Responsibilities",
+      "Training text for the expected section."
+     ],
+     "has_crop": true,
+     "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "check": "identifier_agreement",
+    "result": "awaiting_evidence",
+    "capture_ids": [
+     "0000000300000000"
+    ],
+    "values": {},
+    "rule": null
+   },
+   {
+    "check": "issuer_template",
+    "result": "awaiting_evidence",
+    "capture_ids": [],
+    "values": {},
+    "rule": "PD-GE-FOOTER@1"
+   },
+   {
+    "check": "faa_notice_scope",
+    "result": "part_named_in_notice",
+    "capture_ids": [
+     "0000000300000000"
+    ],
+    "values": {
+     "buyer_verified": false,
+     "notice_part": "1856M94P01",
+     "part": "1856M94P01",
+     "supplier_verified": false
+    },
+    "rule": "PD-GE-FOOTER@1"
+   }
+  ],
+  "judge": null,
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "part",
+     "title": "Photograph the part with its tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "Part detector",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Check the certificate reading",
+     "reason": "Nothing counts before you have confirmed it.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "open",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
+  "rule": {
+   "id": "PD-GE-FOOTER",
+   "version": 1,
+   "notice_id": "2023-AAE-EHL-20230801-713",
+   "source_url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713",
+   "scope": "GE bushing 1856M94P01 sold by AOG Technics to TAP Maintenance & Engineering. Falsified paperwork characteristics include missing User/Installer Responsibilities language.",
+   "predicates": {
+    "expected_section": "User/Installer Responsibilities",
+    "notice_buyer": "TAP Maintenance & Engineering",
+    "notice_supplier": "AOG Technics",
+    "part_number": "1856M94P01"
+   }
+  },
+  "issuer_draft": null,
+  "human_determination": "An inspector determines installation eligibility. This report approves nothing.",
+  "last_seq": 4,
+  "events": [
+   {
+    "seq": 1,
+    "at": 1750000000.0,
+    "type": "inspection_opened",
+    "from_stage": null,
+    "to_stage": "awaiting_tag",
+    "detail": "Training inspection opened."
+   },
+   {
+    "seq": 2,
+    "at": 1750000001.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_tag",
+    "to_stage": "confirming_part",
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
+   },
+   {
+    "seq": 3,
+    "at": 1750000002.0,
+    "type": "capture_confirmed",
+    "from_stage": "confirming_part",
+    "to_stage": "awaiting_certificate",
+    "detail": "Part photo confirmed by the inspector, with the tag beside the part."
+   },
+   {
+    "seq": 4,
+    "at": 1750000003.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_certificate",
+    "to_stage": "confirming_certificate",
+    "detail": "Training fixture: The expected section heading was read in the footer. Awaiting confirmation."
+   }
+  ]
+ },
+ "paper_confirmed": {
+  "id": "000000010000",
+  "mode": "drill",
+  "training_case": "judging",
+  "stage": "review_ready",
+  "operator": "inspector",
+  "created_at": 1750000000.0,
+  "updated_at": 1750000004.0,
+  "review_status": "inspector_review_needed",
+  "pending": null,
+  "tag": {
+   "id": "0000000300000000",
+   "kind": "tag",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "Read from the photo of the part.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": null,
+   "has_crop": false,
+   "agent_findings": []
+  },
+  "certificate": {
+   "id": "0000000400000000",
+   "kind": "certificate",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "corrected_fields": [],
+   "visibility": "section_present",
+   "reason": "The expected section heading was read in the footer.",
+   "observations": [
+    "User/lnstallerF",
+    "Responsibilities",
+    "Training text for the expected section."
+   ],
+   "original_sha256": "0959387d4bd69a540831651548246e78679d2379f426151531f57efd95cf49bc",
+   "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "paper_agent",
+     "subject": "description",
+     "claim": "Block 7 of the certificate gives a description.",
+     "value": "BUSHING SHRD(IGV)",
+     "confidence": 0.964,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "9fff25e2a9c307f7cb57af79ad58f243dc796240f82fe012f471bb21ac313722"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number",
+     "claim": "Block 8 of the certificate reads part number 1856M94P01.",
+     "value": "1856M94P01",
+     "confidence": 0.992,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "62013fe8cd46336333f2c60d6844bfaadb5190f1cd5bf3f2f6f2007f67af63ef"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number",
+     "claim": "Block 10 of the certificate reads serial number 00428.",
+     "value": "00428",
+     "confidence": 0.986,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "issuer_agent",
+     "subject": "issuer_footer",
+     "claim": "The expected section heading was read in the footer.",
+     "value": "section_present",
+     "confidence": 0.933,
+     "source": "Issuer template",
+     "text": [
+      "User/lnstallerF",
+      "Responsibilities",
+      "Training text for the expected section."
+     ],
+     "has_crop": true,
+     "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b"
+    }
+   ]
+  },
+  "part": {
+   "id": "0000000200000000",
+   "kind": "part",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00482",
+    "description": null
+   },
+   "corrected_fields": [],
+   "visibility": null,
+   "reason": "The part looks like a cylinder. The name is only a hint.",
+   "observations": [],
+   "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "part_agent",
+     "subject": "part",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "part_tag",
+     "claim": "The tag in the photo reads part 1856M94P01, serial 00482.",
+     "value": "1856M94P01 / 00482",
+     "confidence": null,
+     "source": "OpenCV QR reader",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "8955b86b30fd39fe605e65bbee8f0109896fd7c0d1d56700ab1961f7b32172c4"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "size",
+     "claim": "About 48 mm wide and 36 mm high, if the part is round, stands upright and the tag lies flat beside it. This is a rough estimate, not a measurement.",
+     "value": "48 \u00d7 48 \u00d7 36 mm",
+     "confidence": null,
+     "source": "QR code as a ruler, with camera data",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+    }
+   ]
+  },
+  "latest_certificate_attempt": {
+   "id": "0000000400000000",
+   "kind": "certificate",
+   "source": "training_fixture",
+   "status": "confirmed",
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
+   "raw": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "confirmed": {
+    "part": "1856M94P01",
+    "serial": "00428",
+    "description": "BUSHING SHRD(IGV)"
+   },
+   "corrected_fields": [],
+   "visibility": "section_present",
+   "reason": "The expected section heading was read in the footer.",
+   "observations": [
+    "User/lnstallerF",
+    "Responsibilities",
+    "Training text for the expected section."
+   ],
+   "original_sha256": "0959387d4bd69a540831651548246e78679d2379f426151531f57efd95cf49bc",
+   "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b",
+   "has_crop": true,
+   "agent_findings": [
+    {
+     "agent": "paper_agent",
+     "subject": "description",
+     "claim": "Block 7 of the certificate gives a description.",
+     "value": "BUSHING SHRD(IGV)",
+     "confidence": 0.964,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "9fff25e2a9c307f7cb57af79ad58f243dc796240f82fe012f471bb21ac313722"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number",
+     "claim": "Block 8 of the certificate reads part number 1856M94P01.",
+     "value": "1856M94P01",
+     "confidence": 0.992,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "62013fe8cd46336333f2c60d6844bfaadb5190f1cd5bf3f2f6f2007f67af63ef"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number",
+     "claim": "Block 10 of the certificate reads serial number 00428.",
+     "value": "00428",
+     "confidence": 0.986,
+     "source": "RapidOCR",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "67c89970b2fe47101de281350eb9c6920aee98e5b273b476b86429df9554f9af"
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "part_number_again",
+     "claim": "A second reading of block 8 gives 1856M94P01 too.",
+     "value": "1856M94P01",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "paper_agent",
+     "subject": "serial_number_again",
+     "claim": "A second reading of block 10 gives 00428 too.",
+     "value": "00428",
+     "confidence": null,
+     "source": "RapidOCR, more contrast",
+     "text": [],
+     "has_crop": false,
+     "crop_sha256": null
+    },
+    {
+     "agent": "issuer_agent",
+     "subject": "issuer_footer",
+     "claim": "The expected section heading was read in the footer.",
+     "value": "section_present",
+     "confidence": 0.933,
+     "source": "Issuer template",
+     "text": [
+      "User/lnstallerF",
+      "Responsibilities",
+      "Training text for the expected section."
+     ],
+     "has_crop": true,
+     "crop_sha256": "0ce9a51ae21369fb20e09b2491c9c7e9e9af442306cb07f87fd05f6abccf5d4b"
+    }
+   ]
+  },
+  "findings": [
+   {
+    "check": "identifier_agreement",
+    "result": "different_values",
+    "capture_ids": [
+     "0000000300000000",
+     "0000000400000000"
+    ],
+    "values": {
+     "certificate": {
+      "part": "1856M94P01",
+      "serial": "00428"
+     },
+     "tag": {
+      "part": "1856M94P01",
+      "serial": "00482"
+     }
+    },
+    "rule": null
+   },
+   {
+    "check": "issuer_template",
+    "result": "section_present",
+    "capture_ids": [
+     "0000000400000000"
+    ],
+    "values": {
+     "expected_section": "User/Installer Responsibilities",
+     "reason": "The expected section heading was read in the footer.",
+     "visibility": "section_present"
+    },
+    "rule": "PD-GE-FOOTER@1"
+   },
+   {
+    "check": "faa_notice_scope",
+    "result": "part_named_in_notice",
+    "capture_ids": [
+     "0000000300000000"
+    ],
+    "values": {
+     "buyer_verified": false,
+     "notice_part": "1856M94P01",
+     "part": "1856M94P01",
+     "supplier_verified": false
+    },
+    "rule": "PD-GE-FOOTER@1"
+   }
+  ],
+  "judge": {
+   "decision": "human_review",
+   "summary": "The agents found 1 disagreement and 2 open questions. An inspector decides.",
+   "disagreements": [
+    {
+     "subject": "serial_number",
+     "statement": "The part tag and the certificate give different serial numbers.",
+     "sides": [
+      {
+       "who": "Part tag",
+       "value": "00482"
+      },
+      {
+       "who": "Certificate",
+       "value": "00428"
+      }
+     ],
+     "reference": {
+      "title": "A critical part has its own serial number",
+      "text": "The manufacturer must mark every critical part with a serial number, or an equivalent, that is unique to that part.",
+      "source": "14 CFR 45.15(c)",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-45/subpart-B/section-45.15"
+     }
+    }
+   ],
+   "open_questions": [
+    {
+     "subject": "part",
+     "statement": "Check by eye that the part is what block 7 of the certificate describes.",
+     "sides": [
+      {
+       "who": "Certificate",
+       "value": "BUSHING SHRD(IGV)"
+      },
+      {
+       "who": "Detector",
+       "value": "cylinder"
+      }
+     ],
+     "reference": {
+      "title": "Block 7 was too short on the falsified certificates",
+      "text": "Their block 7 described the part only as \u201cBushing\u201d. The correct description is \u201cBUSHING SHRD (IGV)\u201d.",
+      "source": "FAA notice 2023-AAE-EHL-20230801-713",
+      "url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713"
+     }
+    },
+    {
+     "subject": "data_plate",
+     "statement": "A data plate was found but not read. Compare it with the papers.",
+     "sides": [],
+     "reference": {
+      "title": "A data plate counts as a document",
+      "text": "The rule against falsified records also covers data plates and marked parts. Nobody may alter one to deceive.",
+      "source": "14 CFR 3.401 and 3.403",
+      "url": "https://www.ecfr.gov/current/title-14/chapter-I/subchapter-A/part-3/subpart-D/section-3.403"
+     }
+    }
+   ]
+  },
+  "seen_before": [],
+  "plan": {
+   "goal": "Find out whether part 1856M94P01, serial 00482, and its certificate belong together.",
+   "advice": null,
+   "tasks": [
+    {
+     "name": "part",
+     "title": "Photograph the part with its tag",
+     "reason": "Confirmed by the inspector.",
+     "who": "Part detector",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "certificate",
+     "title": "Photograph the release certificate",
+     "reason": "Confirmed by the inspector.",
+     "who": "Text reader",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "compare",
+     "title": "Compare the papers",
+     "reason": "Three checks and the judge look for what does not fit.",
+     "who": "Checks and judge",
+     "status": "done",
+     "photo": null,
+     "reference": null
+    },
+    {
+     "name": "issuer",
+     "title": "Keep the part apart and ask the issuer",
+     "reason": "The two papers give different numbers. Only the issuer can say which part it released.",
+     "who": "You",
+     "status": "next",
+     "photo": null,
+     "reference": {
+      "title": "Ask the issuer whether the certificate is genuine",
+      "text": "EASA recommends to contact the approved organisation named on the form. If the form did not come from there, keep the part apart so that nobody installs it.",
+      "source": "EASA, parts distributed by AOG Technics",
+      "url": "https://www.easa.europa.eu/en/domains/aircraft-products/suspected-unapproved-parts/aircraft-parts-distributed-aog-technics"
+     }
+    },
+    {
+     "name": "decide",
+     "title": "Decide",
+     "reason": "No agent can approve a part, and a certificate alone does not permit anybody to install it.",
+     "who": "An inspector",
+     "status": "open",
+     "photo": null,
+     "reference": {
+      "title": "A certificate alone does not permit anybody to install a part",
+      "text": "The form itself says that it does not automatically give authority to install the part.",
+      "source": "FAA Form 8130-3",
+      "url": "https://www.faa.gov/documentlibrary/media/form/8130-3.pdf"
+     }
+    }
+   ]
+  },
+  "hints": [],
+  "rule": {
+   "id": "PD-GE-FOOTER",
+   "version": 1,
+   "notice_id": "2023-AAE-EHL-20230801-713",
+   "source_url": "https://www.faa.gov/aircraft/safety/programs/sups/upn/2023-AAE-EHL-20230801-713",
+   "scope": "GE bushing 1856M94P01 sold by AOG Technics to TAP Maintenance & Engineering. Falsified paperwork characteristics include missing User/Installer Responsibilities language.",
+   "predicates": {
+    "expected_section": "User/Installer Responsibilities",
+    "notice_buyer": "TAP Maintenance & Engineering",
+    "notice_supplier": "AOG Technics",
+    "part_number": "1856M94P01"
+   }
+  },
+  "issuer_draft": null,
+  "human_determination": "An inspector determines installation eligibility. This report approves nothing.",
+  "last_seq": 5,
+  "events": [
+   {
+    "seq": 1,
+    "at": 1750000000.0,
+    "type": "inspection_opened",
+    "from_stage": null,
+    "to_stage": "awaiting_tag",
+    "detail": "Training inspection opened."
+   },
+   {
+    "seq": 2,
+    "at": 1750000001.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_tag",
+    "to_stage": "confirming_part",
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
+   },
+   {
+    "seq": 3,
+    "at": 1750000002.0,
+    "type": "capture_confirmed",
+    "from_stage": "confirming_part",
+    "to_stage": "awaiting_certificate",
+    "detail": "Part photo confirmed by the inspector, with the tag beside the part."
+   },
+   {
+    "seq": 4,
+    "at": 1750000003.0,
+    "type": "capture_recorded",
+    "from_stage": "awaiting_certificate",
+    "to_stage": "confirming_certificate",
+    "detail": "Training fixture: The expected section heading was read in the footer. Awaiting confirmation."
+   },
+   {
+    "seq": 5,
+    "at": 1750000004.0,
+    "type": "capture_confirmed",
+    "from_stage": "confirming_certificate",
+    "to_stage": "review_ready",
+    "detail": "Certificate confirmed by the inspector."
+   }
+  ]
+ },
+ "tag_waiting": {
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "confirming_tag",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000001.0,
   "review_status": "awaiting_evidence",
   "pending": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "pending",
-   "captured_at": 1750000000.0,
+   "captured_at": 1750000001.0,
    "confirmed_at": null,
    "raw": {
     "part": "1856M94P01",
@@ -248,7 +1647,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -257,22 +1656,22 @@
   ]
  },
  "tag_confirmed": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "awaiting_certificate",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000002.0,
   "review_status": "awaiting_evidence",
   "pending": null,
   "tag": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -300,7 +1699,7 @@
     "check": "identifier_agreement",
     "result": "awaiting_evidence",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {},
     "rule": null
@@ -316,7 +1715,7 @@
     "check": "faa_notice_scope",
     "result": "part_named_in_notice",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {
      "buyer_verified": false,
@@ -404,7 +1803,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -412,7 +1811,7 @@
    },
    {
     "seq": 3,
-    "at": 1750000000.0,
+    "at": 1750000002.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_tag",
     "to_stage": "awaiting_certificate",
@@ -421,20 +1820,20 @@
   ]
  },
  "certificate_waiting": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "confirming_certificate",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000003.0,
   "review_status": "awaiting_evidence",
   "pending": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "pending",
-   "captured_at": 1750000000.0,
+   "captured_at": 1750000003.0,
    "confirmed_at": null,
    "raw": {
     "part": "1856M94P01",
@@ -527,12 +1926,12 @@
    ]
   },
   "tag": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -555,11 +1954,11 @@
   "certificate": null,
   "part": null,
   "latest_certificate_attempt": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "pending",
-   "captured_at": 1750000000.0,
+   "captured_at": 1750000003.0,
    "confirmed_at": null,
    "raw": {
     "part": "1856M94P01",
@@ -656,7 +2055,7 @@
     "check": "identifier_agreement",
     "result": "awaiting_evidence",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {},
     "rule": null
@@ -672,7 +2071,7 @@
     "check": "faa_notice_scope",
     "result": "part_named_in_notice",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {
      "buyer_verified": false,
@@ -760,7 +2159,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -768,7 +2167,7 @@
    },
    {
     "seq": 3,
-    "at": 1750000000.0,
+    "at": 1750000002.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_tag",
     "to_stage": "awaiting_certificate",
@@ -776,7 +2175,7 @@
    },
    {
     "seq": 4,
-    "at": 1750000000.0,
+    "at": 1750000003.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_certificate",
     "to_stage": "confirming_certificate",
@@ -785,22 +2184,22 @@
   ]
  },
  "certificate_confirmed": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "review_ready",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000004.0,
   "review_status": "inspector_review_needed",
   "pending": null,
   "tag": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -821,12 +2220,12 @@
    "agent_findings": []
   },
   "certificate": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -923,12 +2322,12 @@
   },
   "part": null,
   "latest_certificate_attempt": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -1028,8 +2427,8 @@
     "check": "identifier_agreement",
     "result": "different_values",
     "capture_ids": [
-     "0000000200000000",
-     "0000000300000000"
+     "0000000600000000",
+     "0000000700000000"
     ],
     "values": {
      "certificate": {
@@ -1047,7 +2446,7 @@
     "check": "issuer_template",
     "result": "section_present",
     "capture_ids": [
-     "0000000300000000"
+     "0000000700000000"
     ],
     "values": {
      "expected_section": "User/Installer Responsibilities",
@@ -1060,7 +2459,7 @@
     "check": "faa_notice_scope",
     "result": "part_named_in_notice",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {
      "buyer_verified": false,
@@ -1139,7 +2538,7 @@
     },
     {
      "name": "part",
-     "title": "Photograph the part",
+     "title": "Photograph the part with its tag",
      "reason": "The papers do not fit, so look at the part itself.",
      "who": "Part detector",
      "status": "next",
@@ -1204,7 +2603,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -1212,7 +2611,7 @@
    },
    {
     "seq": 3,
-    "at": 1750000000.0,
+    "at": 1750000002.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_tag",
     "to_stage": "awaiting_certificate",
@@ -1220,7 +2619,7 @@
    },
    {
     "seq": 4,
-    "at": 1750000000.0,
+    "at": 1750000003.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_certificate",
     "to_stage": "confirming_certificate",
@@ -1228,7 +2627,7 @@
    },
    {
     "seq": 5,
-    "at": 1750000000.0,
+    "at": 1750000004.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_certificate",
     "to_stage": "review_ready",
@@ -1237,20 +2636,20 @@
   ]
  },
  "part_waiting": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "confirming_part",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000005.0,
   "review_status": "inspector_review_needed",
   "pending": {
-   "id": "0000000400000000",
+   "id": "0000000800000000",
    "kind": "part",
    "source": "training_fixture",
    "status": "pending",
-   "captured_at": 1750000000.0,
+   "captured_at": 1750000005.0,
    "confirmed_at": null,
    "raw": {
     "part": "1856M94P01",
@@ -1260,33 +2659,22 @@
    "confirmed": null,
    "corrected_fields": [],
    "visibility": null,
-   "reason": "The clearest part in the photo looks like a metal cylinder. The name is only a hint.",
+   "reason": "The part looks like a cylinder. The name is only a hint.",
    "observations": [],
    "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
-   "crop_sha256": "7903302fc6b41c8d622c7f9264504be1cbd5f6fe0eb49bb6d51435d1adc501b3",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
    "has_crop": true,
    "agent_findings": [
     {
      "agent": "part_agent",
      "subject": "part",
-     "claim": "The clearest part in the photo looks like a metal cylinder. The name is only a hint.",
-     "value": "metal cylinder",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
      "confidence": 0.6000000238418579,
      "source": "YOLOE-26",
      "text": [],
      "has_crop": true,
-     "crop_sha256": "7903302fc6b41c8d622c7f9264504be1cbd5f6fe0eb49bb6d51435d1adc501b3"
-    },
-    {
-     "agent": "part_agent",
-     "subject": "data_plate",
-     "claim": "Something that looks like a data plate was found. Its text was not read.",
-     "value": "metal plate with text",
-     "confidence": 0.6000000238418579,
-     "source": "YOLOE-26",
-     "text": [],
-     "has_crop": true,
-     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
     },
     {
      "agent": "part_agent",
@@ -1309,16 +2697,27 @@
      "text": [],
      "has_crop": true,
      "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
     }
    ]
   },
   "tag": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -1339,12 +2738,12 @@
    "agent_findings": []
   },
   "certificate": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -1441,12 +2840,12 @@
   },
   "part": null,
   "latest_certificate_attempt": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -1546,8 +2945,8 @@
     "check": "identifier_agreement",
     "result": "different_values",
     "capture_ids": [
-     "0000000200000000",
-     "0000000300000000"
+     "0000000600000000",
+     "0000000700000000"
     ],
     "values": {
      "certificate": {
@@ -1565,7 +2964,7 @@
     "check": "issuer_template",
     "result": "section_present",
     "capture_ids": [
-     "0000000300000000"
+     "0000000700000000"
     ],
     "values": {
      "expected_section": "User/Installer Responsibilities",
@@ -1578,7 +2977,7 @@
     "check": "faa_notice_scope",
     "result": "part_named_in_notice",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {
      "buyer_verified": false,
@@ -1722,7 +3121,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -1730,7 +3129,7 @@
    },
    {
     "seq": 3,
-    "at": 1750000000.0,
+    "at": 1750000002.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_tag",
     "to_stage": "awaiting_certificate",
@@ -1738,7 +3137,7 @@
    },
    {
     "seq": 4,
-    "at": 1750000000.0,
+    "at": 1750000003.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_certificate",
     "to_stage": "confirming_certificate",
@@ -1746,7 +3145,7 @@
    },
    {
     "seq": 5,
-    "at": 1750000000.0,
+    "at": 1750000004.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_certificate",
     "to_stage": "review_ready",
@@ -1754,31 +3153,31 @@
    },
    {
     "seq": 6,
-    "at": 1750000000.0,
+    "at": 1750000005.0,
     "type": "capture_recorded",
     "from_stage": "review_ready",
     "to_stage": "confirming_part",
-    "detail": "Training fixture: The clearest part in the photo looks like a metal cylinder. The name is only a hint. Awaiting confirmation."
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
    }
   ]
  },
  "part_confirmed": {
-  "id": "000000010000",
+  "id": "000000050000",
   "mode": "drill",
   "training_case": "judging",
   "stage": "review_ready",
   "operator": "inspector",
   "created_at": 1750000000.0,
-  "updated_at": 1750000000.0,
+  "updated_at": 1750000006.0,
   "review_status": "inspector_review_needed",
   "pending": null,
   "tag": {
-   "id": "0000000200000000",
+   "id": "0000000600000000",
    "kind": "tag",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000001.0,
+   "confirmed_at": 1750000002.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -1799,12 +3198,12 @@
    "agent_findings": []
   },
   "certificate": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -1900,12 +3299,12 @@
    ]
   },
   "part": {
-   "id": "0000000400000000",
+   "id": "0000000800000000",
    "kind": "part",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000005.0,
+   "confirmed_at": 1750000006.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00482",
@@ -1918,33 +3317,22 @@
    },
    "corrected_fields": [],
    "visibility": null,
-   "reason": "The clearest part in the photo looks like a metal cylinder. The name is only a hint.",
+   "reason": "The part looks like a cylinder. The name is only a hint.",
    "observations": [],
    "original_sha256": "a45eae17937956dee0a49a3942c6af6cf047b152012fbd10a73c17f83fbb3dff",
-   "crop_sha256": "7903302fc6b41c8d622c7f9264504be1cbd5f6fe0eb49bb6d51435d1adc501b3",
+   "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855",
    "has_crop": true,
    "agent_findings": [
     {
      "agent": "part_agent",
      "subject": "part",
-     "claim": "The clearest part in the photo looks like a metal cylinder. The name is only a hint.",
-     "value": "metal cylinder",
+     "claim": "The part looks like a cylinder. The name is only a hint.",
+     "value": "cylinder",
      "confidence": 0.6000000238418579,
      "source": "YOLOE-26",
      "text": [],
      "has_crop": true,
-     "crop_sha256": "7903302fc6b41c8d622c7f9264504be1cbd5f6fe0eb49bb6d51435d1adc501b3"
-    },
-    {
-     "agent": "part_agent",
-     "subject": "data_plate",
-     "claim": "Something that looks like a data plate was found. Its text was not read.",
-     "value": "metal plate with text",
-     "confidence": 0.6000000238418579,
-     "source": "YOLOE-26",
-     "text": [],
-     "has_crop": true,
-     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
+     "crop_sha256": "c92aab84c573d7cb35d4939807b38c99a3e6dfc3e3912320e6bc9b88bfdd1855"
     },
     {
      "agent": "part_agent",
@@ -1967,16 +3355,27 @@
      "text": [],
      "has_crop": true,
      "crop_sha256": "ea7de2a302abd77c00c34f1ecbfe0558f553c702d474b6ddd87dea221cdc5a9c"
+    },
+    {
+     "agent": "part_agent",
+     "subject": "data_plate",
+     "claim": "Something that looks like a data plate was found. Its text was not read.",
+     "value": "metal plate with text",
+     "confidence": 0.6000000238418579,
+     "source": "YOLOE-26",
+     "text": [],
+     "has_crop": true,
+     "crop_sha256": "a777198b5abc1055960dc28ca215e65d0a259021ebc176ad7a068bda227f4da8"
     }
    ]
   },
   "latest_certificate_attempt": {
-   "id": "0000000300000000",
+   "id": "0000000700000000",
    "kind": "certificate",
    "source": "training_fixture",
    "status": "confirmed",
-   "captured_at": 1750000000.0,
-   "confirmed_at": 1750000000.0,
+   "captured_at": 1750000003.0,
+   "confirmed_at": 1750000004.0,
    "raw": {
     "part": "1856M94P01",
     "serial": "00428",
@@ -2076,8 +3475,8 @@
     "check": "identifier_agreement",
     "result": "different_values",
     "capture_ids": [
-     "0000000200000000",
-     "0000000300000000"
+     "0000000600000000",
+     "0000000700000000"
     ],
     "values": {
      "certificate": {
@@ -2095,7 +3494,7 @@
     "check": "issuer_template",
     "result": "section_present",
     "capture_ids": [
-     "0000000300000000"
+     "0000000700000000"
     ],
     "values": {
      "expected_section": "User/Installer Responsibilities",
@@ -2108,7 +3507,7 @@
     "check": "faa_notice_scope",
     "result": "part_named_in_notice",
     "capture_ids": [
-     "0000000200000000"
+     "0000000600000000"
     ],
     "values": {
      "buyer_verified": false,
@@ -2155,7 +3554,7 @@
       },
       {
        "who": "Detector",
-       "value": "metal cylinder"
+       "value": "cylinder"
       }
      ],
      "reference": {
@@ -2212,7 +3611,7 @@
     },
     {
      "name": "part",
-     "title": "Photograph the part",
+     "title": "Photograph the part with its tag",
      "reason": "Confirmed by the inspector.",
      "who": "Part detector",
      "status": "done",
@@ -2277,7 +3676,7 @@
    },
    {
     "seq": 2,
-    "at": 1750000000.0,
+    "at": 1750000001.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_tag",
     "to_stage": "confirming_tag",
@@ -2285,7 +3684,7 @@
    },
    {
     "seq": 3,
-    "at": 1750000000.0,
+    "at": 1750000002.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_tag",
     "to_stage": "awaiting_certificate",
@@ -2293,7 +3692,7 @@
    },
    {
     "seq": 4,
-    "at": 1750000000.0,
+    "at": 1750000003.0,
     "type": "capture_recorded",
     "from_stage": "awaiting_certificate",
     "to_stage": "confirming_certificate",
@@ -2301,7 +3700,7 @@
    },
    {
     "seq": 5,
-    "at": 1750000000.0,
+    "at": 1750000004.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_certificate",
     "to_stage": "review_ready",
@@ -2309,15 +3708,15 @@
    },
    {
     "seq": 6,
-    "at": 1750000000.0,
+    "at": 1750000005.0,
     "type": "capture_recorded",
     "from_stage": "review_ready",
     "to_stage": "confirming_part",
-    "detail": "Training fixture: The clearest part in the photo looks like a metal cylinder. The name is only a hint. Awaiting confirmation."
+    "detail": "Training fixture: The part looks like a cylinder. The name is only a hint. Awaiting confirmation."
    },
    {
     "seq": 7,
-    "at": 1750000000.0,
+    "at": 1750000006.0,
     "type": "capture_confirmed",
     "from_stage": "confirming_part",
     "to_stage": "review_ready",

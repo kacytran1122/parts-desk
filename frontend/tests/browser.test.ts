@@ -7,6 +7,16 @@ import type { Backend } from "../src/backends/types";
 const TAG = { part: "1856M94P01", serial: "00482", digest: "a".repeat(64) };
 const PICTURE = "the issuer's section";
 const CERTIFICATE = { ...TAG, status: "missing", reason: "The section is missing.", footer: btoa(PICTURE) };
+/** The answer to a photo of the part. Its pictures are JPEG files, and these three letters are how one begins. */
+const JPEG = "\xff\xd8\xff";
+const finding = (subject: string, value: string | null, picture: string | null) => ({
+  agent: "part_agent", subject, claim: `About the ${subject}.`, value, confidence: null, source: "YOLOE-26", text: [],
+  crop: picture && btoa(JPEG + picture), crop_sha256: picture && `sha of the ${subject}`,
+});
+const SCAN = {
+  ...TAG, reason: "The part looks like a cylinder.",
+  findings: [finding("part", "cylinder", "the part"), finding("data_plate", null, null), finding("size", "48 mm", "the size")],
+};
 const photo = (bytes = 7) => new Blob([new Uint8Array(bytes)]);
 
 let site: Backend;
@@ -49,7 +59,7 @@ test("a photo that cannot be read is noted in the history, and nothing else chan
   await expect(site.upload(id, "tag", photo())).rejects.toThrow("No training QR was found.");
   const { stage, pending, events } = await site.load(id);
   expect([stage, pending]).toEqual(["awaiting_tag", null]);
-  expect(events.at(-1)).toMatchObject({ type: "capture_unreadable", detail: "Inspector upload: No training QR was found." });
+  expect(events.at(-1)).toMatchObject({ type: "tag_unreadable", detail: "Inspector upload: No training QR was found." });
 });
 
 test("a busy server says nothing about the photo, so the history stays as it is", async () => {
@@ -103,11 +113,39 @@ test("a photo that the case cannot use now is refused before it is sent", async 
   expect(sent).not.toHaveBeenCalled();
 });
 
-test("photos of the part are not checked here, and the reason is the same before and after trying", async () => {
+test("the server says whether photos of the part can be checked", async () => {
+  const asked = answerWith({ mode: "drill", part_photos: true });
+  expect(await site.whyNoPartPhotos()).toBe("");
+  expect(asked.mock.calls).toEqual([["/api/config", undefined]]);
+  answerWith({ mode: "drill" });
+  expect(await site.whyNoPartPhotos()).toMatch(/checks only the papers/);
+  answerWith({ detail: "Not now." }, 503);
+  await expect(site.whyNoPartPhotos()).rejects.toThrow("Not now.");
+});
+
+test("one photo of the part brings its tag along, and the certificate comes next", async () => {
+  const sent = answerWith(SCAN);
   const { id } = await site.open();
-  const reason = await site.whyNoPartPhotos();
-  expect(reason).toMatch(/checks only the papers/);
-  await expect(site.upload(id, "part", photo())).rejects.toThrow(reason);
+  const { pending, stage } = await site.takeSample(id, "part");
+  expect(sent.mock.calls.map(([address]) => address)).toEqual(["/static/fixtures/part.jpg", "/api/analyze/part"]);
+  expect([stage, pending!.kind, pending!.source, pending!.reason]).toEqual(["confirming_part", "part", "training_fixture", SCAN.reason]);
+  const after = await site.confirm(id, pending!.id, {});
+  expect([after.stage, after.tag?.confirmed?.serial, after.part?.id]).toEqual(["awaiting_certificate", "00482", pending!.id]);
+});
+
+test("every picture of the part stays with its photo, and is gone once the photo is rejected", async () => {
+  answerWith(SCAN);
+  const { id } = await site.open();
+  const { pending } = await site.upload(id, "part", photo());
+  const pictures = pending!.agent_findings!.map(({ subject, has_crop: hasCrop }) => [subject, hasCrop]);
+  expect(pictures).toEqual([["part", true], ["data_plate", false], ["size", true]]);
+  await reload();
+  const [main, size] = [await site.crop(id, pending!.id), await site.crop(id, pending!.id, "size")];
+  expect([main.type, size.type]).toEqual(["image/jpeg", "image/jpeg"]);
+  expect([await textOf(main), await textOf(size)]).toEqual([expect.stringMatching(/the part$/), expect.stringMatching(/the size$/)]);
+  await expect(site.crop(id, pending!.id, "data_plate")).rejects.toThrow("no longer kept");
+  await site.retake(id, pending!.id);
+  await expect(site.crop(id, pending!.id, "size")).rejects.toThrow("no longer kept");
 });
 
 test("a case that is not in this browser is not found, so that the worksheet can forget it", async () => {

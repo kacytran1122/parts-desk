@@ -1,4 +1,4 @@
-"""The optional photo of the part, from the capture to the judge. A stand-in replaces the part model."""
+"""The photo of the part after both papers, from the capture to the judge. A stand-in replaces the part model."""
 from __future__ import annotations
 
 import hashlib
@@ -64,7 +64,7 @@ def test_a_confirmed_part_photo_joins_the_record_and_changes_no_check(desk) -> N
     part = after.confirmed(PART)
     assert part.raw == Identifiers("1856M94P01", "00482")
     assert [(finding.subject, finding.value) for finding in part.agent_findings] == [
-        (Subject.PART, "metal cylinder"), (Subject.DATA_PLATE, None), (Subject.PART_TAG, "1856M94P01 / 00482")]
+        (Subject.PART, "cylinder"), (Subject.PART_TAG, "1856M94P01 / 00482"), (Subject.DATA_PLATE, None)]
     for subject in (Subject.PART, Subject.PART_TAG):
         stored = next(finding.crop for finding in part.agent_findings if finding.subject is subject)
         assert hashlib.sha256(service.finding_crop(key, part.id, subject)).hexdigest() == stored.sha256
@@ -76,7 +76,7 @@ def test_confirming_a_part_photo_never_reads_like_approving_the_part(desk) -> No
     waiting = service.capture(key, PART, encode_png(PHOTO), UPLOAD)
     events = service.confirm(key, waiting.inspection.active_capture_id).events
     assert events[-1].detail == "Part photo confirmed by the inspector."
-    assert events[-2].detail.startswith("Inspector upload: The clearest part in the photo looks like a metal cylinder.")
+    assert events[-2].detail.startswith("Inspector upload: The part looks like a cylinder.")
 
 
 def test_a_photo_in_which_nothing_was_found_is_still_the_inspectors_to_judge(desk) -> None:
@@ -105,9 +105,10 @@ def test_a_retake_returns_to_the_review_and_deletes_the_crops(desk, storage, tmp
         service.finding_crop(key, waiting, Subject.PART)
 
 
-def test_a_part_photo_waits_for_both_papers(desk, fixture_bytes) -> None:
+def test_between_the_tag_and_the_certificate_there_is_no_part_photo(desk, fixture_bytes) -> None:
     service, _ = desk(BUSHING)
     key = service.open_inspection("inspector").inspection.id
+    service.confirm(key, service.capture(key, TAG, fixture_bytes("tag"), FIX).inspection.active_capture_id)
     with pytest.raises(WorkflowError):
         service.capture(key, PART, encode_png(PHOTO), UPLOAD)
 
@@ -116,7 +117,7 @@ def test_an_unreadable_part_photo_is_noted_and_refused(desk) -> None:
     service, key = desk(BUSHING)
     with pytest.raises(CaptureError):
         service.capture(key, PART, b"GIF89a", UPLOAD)
-    assert service.snapshot(key).events[-1].type == "capture_unreadable"
+    assert service.snapshot(key).events[-1].type == "part_unreadable"
 
 
 def test_photos_that_fail_change_the_plan_only_for_what_they_show(desk, fixture_bytes) -> None:

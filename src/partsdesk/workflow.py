@@ -1,6 +1,7 @@
 """Deterministic inspection state machine."""
 from __future__ import annotations
 
+from collections.abc import Collection
 from enum import StrEnum
 
 from partsdesk.domain import CaptureKind, Stage
@@ -19,24 +20,20 @@ class WorkflowError(Exception):
 
 _TAG, _CERT, _PART = CaptureKind.TAG, CaptureKind.CERTIFICATE, CaptureKind.PART
 
-TRANSITIONS: dict[tuple[Stage, Command, CaptureKind], Stage] = {
-    (Stage.AWAITING_TAG, Command.CAPTURE, _TAG): Stage.CONFIRMING_TAG,
-    (Stage.CONFIRMING_TAG, Command.CAPTURE, _TAG): Stage.CONFIRMING_TAG,
-    (Stage.CONFIRMING_TAG, Command.CONFIRM, _TAG): Stage.AWAITING_CERTIFICATE,
-    (Stage.CONFIRMING_TAG, Command.RETAKE, _TAG): Stage.AWAITING_TAG,
-    (Stage.AWAITING_CERTIFICATE, Command.CAPTURE, _CERT): Stage.CONFIRMING_CERTIFICATE,
-    (Stage.CONFIRMING_CERTIFICATE, Command.CAPTURE, _CERT): Stage.CONFIRMING_CERTIFICATE,
-    (Stage.REVIEW_READY, Command.CAPTURE, _CERT): Stage.CONFIRMING_CERTIFICATE,
-    (Stage.CONFIRMING_CERTIFICATE, Command.CONFIRM, _CERT): Stage.REVIEW_READY,
-    (Stage.CONFIRMING_CERTIFICATE, Command.RETAKE, _CERT): Stage.AWAITING_CERTIFICATE,
-    (Stage.REVIEW_READY, Command.CAPTURE, _PART): Stage.CONFIRMING_PART,
-    (Stage.CONFIRMING_PART, Command.CAPTURE, _PART): Stage.CONFIRMING_PART,
-    (Stage.CONFIRMING_PART, Command.CONFIRM, _PART): Stage.REVIEW_READY,
-    (Stage.CONFIRMING_PART, Command.RETAKE, _PART): Stage.REVIEW_READY,
+WAITS_IN = {_TAG: Stage.CONFIRMING_TAG, _CERT: Stage.CONFIRMING_CERTIFICATE, _PART: Stage.CONFIRMING_PART}
+# Which photos each stage takes. The first one shows the part with its tag beside it, or the tag alone.
+TAKES: dict[Stage, tuple[CaptureKind, ...]] = {
+    Stage.AWAITING_TAG: (_PART, _TAG),
+    Stage.CONFIRMING_TAG: (_TAG,),
+    Stage.AWAITING_CERTIFICATE: (_CERT,),
+    Stage.CONFIRMING_CERTIFICATE: (_CERT,),
+    Stage.REVIEW_READY: (_CERT, _PART),
+    Stage.CONFIRMING_PART: (_PART,),
+    Stage.CLOSED: (),
 }
 
 _GUIDANCE = {
-    Stage.AWAITING_TAG: "Capture the part tag first.",
+    Stage.AWAITING_TAG: "Photograph the part with its tag first.",
     Stage.CONFIRMING_TAG: "Confirm or retake the tag reading.",
     Stage.AWAITING_CERTIFICATE: "Capture the certificate photo.",
     Stage.CONFIRMING_CERTIFICATE: "Confirm or retake the certificate reading.",
@@ -47,15 +44,22 @@ _GUIDANCE = {
 
 
 def can_capture(stage: Stage, kind: CaptureKind) -> bool:
-    return (stage, Command.CAPTURE, kind) in TRANSITIONS
+    return kind in TAKES[stage]
 
 
-def next_stage(stage: Stage, command: Command, kind: CaptureKind | None = None) -> Stage:
-    if command is Command.CLOSE:
-        if stage is Stage.CLOSED:
-            raise WorkflowError(_GUIDANCE[stage])
+def _missing_paper(confirmed: Collection[CaptureKind]) -> Stage:
+    if _TAG not in confirmed:
+        return Stage.AWAITING_TAG
+    return Stage.REVIEW_READY if _CERT in confirmed else Stage.AWAITING_CERTIFICATE
+
+
+def next_stage(stage: Stage, command: Command, kind: CaptureKind | None = None,
+               confirmed: Collection[CaptureKind] = ()) -> Stage:
+    """`confirmed` says what is confirmed once the command has run. A photo of the part can confirm its tag too."""
+    if command is Command.CLOSE and stage is not Stage.CLOSED:
         return Stage.CLOSED
-    target = TRANSITIONS.get((stage, command, kind)) if kind else None
-    if target is None:
-        raise WorkflowError(_GUIDANCE[stage])
-    return target
+    if command is Command.CAPTURE and kind and can_capture(stage, kind):
+        return WAITS_IN[kind]
+    if command in (Command.CONFIRM, Command.RETAKE) and kind and stage is WAITS_IN[kind]:
+        return _missing_paper(confirmed)
+    raise WorkflowError(_GUIDANCE[stage])

@@ -5,7 +5,7 @@ from dataclasses import replace
 from itertools import product
 
 import pytest
-from evidence import INSTRUCTION, PART, SERIAL, certificate, part_photo, tag
+from evidence import INSTRUCTION, PART, SERIAL, certificate, part_photo, tag, tag_in
 
 from partsdesk.agents.judge import judge
 from partsdesk.agents.planner import MAX_PHOTOS, STUCK, Plan, Situation, Status, Tries, count_tries, make_plan
@@ -29,28 +29,59 @@ def names(found: Plan, status: Status) -> list[str]:
     return [task.name for task in found.tasks if task.status is status]
 
 
-def test_the_plan_starts_with_the_tag() -> None:
-    first = make_plan(Situation(Stage.AWAITING_TAG))
-    assert first.next.name == "tag"
+@pytest.mark.parametrize("facts,name", [
+    ({}, "part"), ({"reads_part_photos": False}, "tag"), ({"tries": {PART_PHOTO: IN_VAIN}}, "tag"),
+], ids=["usually", "a server without the part model", "after many photos of the part"])
+def test_the_plan_starts_with_the_object_or_else_with_its_tag(facts: dict, name: str) -> None:
+    first = make_plan(Situation(Stage.AWAITING_TAG, **facts))
+    assert first.next.name == name
     assert names(first, Status.OPEN) == ["certificate", "compare", "decide"]
 
 
-@pytest.mark.parametrize("stage,papers,name", [
+@pytest.mark.parametrize("stage,photos,name", [
+    (Stage.CONFIRMING_PART, {}, "part"), (Stage.AWAITING_TAG, {"part": part_photo(tags=())}, "tag"),
     (Stage.CONFIRMING_TAG, {}, "tag"), (Stage.AWAITING_CERTIFICATE, {"tag": tag()}, "certificate"),
     (Stage.CONFIRMING_CERTIFICATE, {"tag": tag()}, "certificate"),
 ])
-def test_one_paper_follows_the_other(stage: Stage, papers: dict, name: str) -> None:
-    assert make_plan(Situation(stage, **papers)).next.name == name
+def test_one_photo_follows_the_other(stage: Stage, photos: dict, name: str) -> None:
+    assert make_plan(Situation(stage, **photos)).next.name == name
+
+
+def test_a_tag_that_was_read_beside_the_part_needs_no_photo_and_no_step_of_its_own() -> None:
+    photo, paper = part_photo(), certificate()
+    begun = make_plan(Situation(Stage.AWAITING_CERTIFICATE, tag_in(photo), part=photo))
+    assert [task.name for task in begun.tasks] == ["part", "certificate", "compare", "decide"]
+    assert (names(begun, Status.DONE), begun.next.name) == (["part"], "certificate")
+    judged = judge(tag_in(photo), paper, GE_FOOTER_RULE, photo)
+    assert make_plan(Situation(Stage.REVIEW_READY, tag_in(photo), paper, photo, judged)).next.name == "decide"
+
+
+def test_a_tag_that_was_photographed_after_the_part_stays_in_its_place() -> None:
+    photo, close_up = part_photo(tags=()), replace(tag(), captured_at=4.0)
+    for paper, judged in ((None, None), (certificate(), judge(close_up, certificate(), GE_FOOTER_RULE, photo))):
+        found = make_plan(Situation(Stage.AWAITING_CERTIFICATE, close_up, paper, photo, judged))
+        assert [task.name for task in found.tasks][:3] == ["part", "tag", "certificate"]
+
+
+def test_a_number_that_the_inspector_corrected_on_the_tag_asks_for_no_other_photo_of_the_part() -> None:
+    photo, paper = part_photo(), certificate(serial="00428")
+    corrected = tag_in(photo, serial="00428")
+    judged = judge(corrected, paper, GE_FOOTER_RULE, photo)
+    for tries in ({PART_PHOTO: ONCE}, {PART_PHOTO: ENOUGH}):
+        found = make_plan(Situation(Stage.REVIEW_READY, corrected, paper, photo, judged, tries))
+        assert found.next.name == "decide"
 
 
 @pytest.mark.parametrize("found", [
     make_plan(Situation(Stage.CONFIRMING_TAG)), make_plan(Situation(Stage.CONFIRMING_CERTIFICATE, tag())),
+    make_plan(Situation(Stage.CONFIRMING_PART)), make_plan(Situation(Stage.CONFIRMING_PART, reads_part_photos=False)),
     plan(stage=Stage.CONFIRMING_CERTIFICATE), plan(stage=Stage.CONFIRMING_PART),
     plan(certificate(serial=None), stage=Stage.CONFIRMING_PART),
     plan(certificate(serial="00428"), part_photo(tags=()), stage=Stage.CONFIRMING_PART),
     plan(stage=Stage.CONFIRMING_PART, reads_part_photos=False),
     plan(stage=Stage.CONFIRMING_PART, tries={PART_PHOTO: IN_VAIN}),
-], ids=["tag", "certificate", "another certificate", "part", "part, while the certificate has a doubt",
+], ids=["tag", "certificate", "part at the start", "part at the start, but the server has lost its part model",
+        "another certificate", "part", "part, while the certificate has a doubt",
         "another part photo", "part, but the server has lost its part model", "part, after many tries"])
 def test_a_reading_that_waits_comes_first_and_is_the_inspectors_task(found: Plan) -> None:
     assert found.next.title.startswith("Check the ") and found.next.who == "You"
@@ -139,7 +170,8 @@ def test_the_issuer_is_more_important_than_the_earlier_inspection() -> None:
 
 
 @pytest.mark.parametrize("found,kind", [
-    (make_plan(Situation(Stage.AWAITING_TAG)), CaptureKind.TAG),
+    (make_plan(Situation(Stage.AWAITING_TAG)), CaptureKind.PART),
+    (make_plan(Situation(Stage.AWAITING_TAG, reads_part_photos=False)), CaptureKind.TAG),
     (make_plan(Situation(Stage.AWAITING_CERTIFICATE, tag())), CaptureKind.CERTIFICATE),
     (plan(certificate(serial=None)), CaptureKind.CERTIFICATE), (plan(), CaptureKind.PART),
     (plan(part=part_photo(tags=())), CaptureKind.PART),
@@ -154,7 +186,8 @@ def test_a_server_without_the_part_model_asks_for_no_photo_of_the_part() -> None
 
 
 @pytest.mark.parametrize("before,stage,kind", [
-    ({}, Stage.AWAITING_TAG, TAG_PHOTO), ({"tag": tag()}, Stage.AWAITING_CERTIFICATE, PAPER),
+    ({}, Stage.AWAITING_TAG, PART_PHOTO), ({"reads_part_photos": False}, Stage.AWAITING_TAG, TAG_PHOTO),
+    ({"tag": tag()}, Stage.AWAITING_CERTIFICATE, PAPER),
 ])
 def test_photos_that_fail_again_and_again_change_the_advice(before: dict, stage: Stage, kind: CaptureKind) -> None:
     once, twice = (make_plan(Situation(stage, **before, tries={kind: Tries(failures=failures)})).next
@@ -164,7 +197,8 @@ def test_photos_that_fail_again_and_again_change_the_advice(before: dict, stage:
 
 
 def test_the_advice_is_only_there_while_photos_of_the_same_thing_fail() -> None:
-    plans = [make_plan(Situation(Stage.AWAITING_TAG, tries={TAG_PHOTO: Tries(failures=n)})) for n in (0, 1, 2)]
+    plans = [make_plan(Situation(Stage.AWAITING_TAG, tries={TAG_PHOTO: Tries(failures=n)}, reads_part_photos=False))
+             for n in (0, 1, 2)]
     advice = "Lay the tag flat in even light, and fill the frame with it."
     assert [found.advice for found in plans] == [None, None, advice]
     failed = Tries(readings=1, failures=STUCK)

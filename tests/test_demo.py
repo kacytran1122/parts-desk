@@ -13,16 +13,21 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from part_model import training_part_reader
 
+from partsdesk.api import app as full_app
 from partsdesk.api import base, demo
 from partsdesk.api.app import create_app
 from partsdesk.api.demo import PLACES, PLACES_PER_VISITOR, VISITOR_LIMIT, create_demo, visitor_key
 from partsdesk.api.deps import SlidingWindow
 from partsdesk.config import Settings
+from partsdesk.inputs.training import read_training_photo
 from partsdesk.vision.images import MAX_BYTES
 from partsdesk.vision.qr import TagReading
 
-TAG = "/api/analyze/tag"
+TAG, PART = "/api/analyze/tag", "/api/analyze/part"
+JPEG = b"\xff\xd8\xff"
+ANOTHER = b"\0"  # behind the training photo, it makes the same picture a photo that nobody knows
 ANNA, BEN = "203.0.113.9", "203.0.113.10"  # two visitors
 
 
@@ -68,19 +73,72 @@ def test_a_visitor_can_have_both_papers_read(visitor: TestClient, fixture_bytes)
     assert base64.b64decode(certificate["footer"]).startswith(b"\x89PNG")
 
 
+def test_a_visitor_can_have_the_part_read_together_with_its_tag() -> None:
+    photo = read_training_photo("part.jpg").data
+    with TestClient(create_demo(part_reader=training_part_reader())) as visitor:
+        assert visitor.get("/api/config").json() == {"mode": "drill", "part_photos": True}
+        answer = visitor.post(PART, content=photo).json()
+    assert (answer["part"], answer["serial"]) == ("1856M94P01", "00482")
+    assert answer["digest"] == hashlib.sha256(photo).hexdigest()
+    found = {finding["subject"]: finding for finding in answer["findings"]}
+    assert (found["part"]["value"], found["data_plate"]["value"]) == ("cylinder", "metal plate with text")
+    assert answer["reason"] == found["part"]["claim"]
+
+
+def test_the_pictures_of_a_part_are_small_enough_for_a_phone_on_the_road() -> None:
+    with TestClient(create_demo(part_reader=training_part_reader())) as visitor:
+        answer = visitor.post(PART, content=read_training_photo("part.jpg").data)
+    for finding in answer.json()["findings"]:
+        picture = base64.b64decode(finding["crop"])
+        assert picture.startswith(JPEG) and finding["crop_sha256"] == hashlib.sha256(picture).hexdigest()
+    assert len(answer.content) < 400_000
+
+
+def size_of(part: bytes, server: FastAPI) -> dict:
+    with TestClient(server) as visitor:
+        findings = visitor.post(PART, content=part).json()["findings"]
+    return next(finding for finding in findings if finding["subject"] == "size")
+
+
+def test_a_size_needs_the_width_of_the_printed_code_and_only_the_training_photo_brings_its_own() -> None:
+    training, server = read_training_photo("part.jpg").data, create_demo(part_reader=training_part_reader())
+    assert size_of(training, server)["value"] == "48 × 48 × 36 mm"
+    unknown = size_of(training + ANOTHER, server)
+    assert unknown["value"] is None and "width of the QR codes is not set" in unknown["claim"]
+
+
+def test_a_demo_without_the_part_model_says_so_and_refuses_part_photos(visitor: TestClient) -> None:
+    assert visitor.get("/api/config").json() == {"mode": "drill"}
+    refused = visitor.post(PART, content=read_training_photo("part.jpg").data)
+    assert refused.status_code == 503 and "no part model" in refused.json()["detail"]
+
+
+def test_the_demo_uses_the_part_model_and_the_width_of_the_settings(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    model = tmp_path / "part-model.onnx"
+    model.write_bytes(b"stand-in")
+    monkeypatch.setattr(full_app, "PartPhotoReader", lambda *_: training_part_reader())
+    monkeypatch.setattr(full_app.PartDetector, "load", lambda path: path)
+    settings = Settings(tmp_path, public_demo=True, part_model=model, qr_width_mm=70)
+    size = size_of(read_training_photo("part.jpg").data + ANOTHER, create_app(settings))
+    assert int(size["value"].split()[0]) == pytest.approx(96, abs=3)  # its code is really 35 mm wide
+
+
 def test_nothing_is_kept(visitor: TestClient, tmp_path: Path, fixture_bytes) -> None:
     assert visitor.post(TAG, content=fixture_bytes("tag")).status_code == 200
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("path", ["/api/config", "/api/inspections", "/api/inspections/0123456789ab"])
+@pytest.mark.parametrize("path", ["/api/inspections", "/api/inspections/0123456789ab"])
 def test_the_full_app_cannot_be_reached_through_the_demo(visitor: TestClient, path: str) -> None:
     assert [visitor.get(path).status_code, visitor.post(path).status_code] == [404, 404]
 
 
-@pytest.mark.parametrize(("path", "photo"), [(TAG, b"no photo"), (TAG, b""), ("/api/analyze/part", b"\xff\xd8\xff")])
-def test_what_cannot_be_read_is_refused_with_a_reason(visitor: TestClient, path: str, photo: bytes) -> None:
-    refused = visitor.post(path, content=photo)
+@pytest.mark.parametrize(("path", "photo"), [(TAG, b"no photo"), (TAG, b""), (PART, JPEG),
+                                             ("/api/analyze/plane", JPEG)])
+def test_what_cannot_be_read_is_refused_with_a_reason(path: str, photo: bytes) -> None:
+    with TestClient(create_demo(part_reader=training_part_reader())) as visitor:
+        refused = visitor.post(path, content=photo)
     assert refused.status_code == 422 and refused.json()["detail"].endswith(".")
 
 

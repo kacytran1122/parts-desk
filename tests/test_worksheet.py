@@ -6,49 +6,35 @@ from itertools import count
 from pathlib import Path
 from uuid import UUID
 
-import numpy as np
 import pytest
-from bench_scene import training_scene
-from make_fixtures import NOTICE_PART, SERIAL
-from part_model import FakeSession, seen
+from part_model import training_part_reader
 
 from partsdesk.config import Settings
 from partsdesk.domain import CaptureKind, CaptureSource
-from partsdesk.geometry.qr_scale_estimator import QrScaleEstimator
 from partsdesk.inputs.training import read_training_photo
 from partsdesk.report import to_json
 from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import InspectionService
 from partsdesk.storage.factory import open_storage
-from partsdesk.vision.detector import PartDetector
-from partsdesk.vision.images import decode_image
-from partsdesk.vision.part_photo import PartPhotoReader
 
 ANSWERS = Path(__file__).resolve().parents[1] / "frontend/tests/answers.json"
-PHOTOS = {CaptureKind.TAG: "tag.png", CaptureKind.CERTIFICATE: "mismatch.png", CaptureKind.PART: "part.jpg"}
+TAG, CERT, PART = CaptureKind.TAG, CaptureKind.CERTIFICATE, CaptureKind.PART
+# The two ways through an inspection. Each photo gives two answers: one while it waits, one once it is confirmed.
+PART_FIRST = {"scan": (PART, "part.jpg"), "paper": (CERT, "mismatch.png")}
+TAG_FIRST = {"tag": (TAG, "tag.png"), "certificate": (CERT, "mismatch.png"), "part": (PART, "part.jpg")}
 
 
-def part_reader() -> PartPhotoReader:
-    """Sees the bushing and the plate of the training photo, without the real part model."""
-    photo, tag = (decode_image(read_training_photo(name).data) for name in ("part.jpg", "tag.png"))
-    scene = training_scene(tag, NOTICE_PART, SERIAL)
-    _, plate = (np.pad(sheet.corners(), ((0, 0), (0, 1))) for sheet in scene.sheets)  # both lie on the table
-    session = FakeSession(seen("metal cylinder", scene.camera.project(scene.bushing.rims()), photo),
-                          seen("metal plate with text", scene.camera.project(plate), photo))
-    return PartPhotoReader(PartDetector(session), QrScaleEstimator())
-
-
-def whole_inspection(folder: Path) -> dict[str, dict]:
+def whole_inspection(folder: Path, photos: dict[str, tuple[CaptureKind, str]]) -> dict[str, dict]:
     """What the server answers from the first step to the last, when the certificate has another serial number."""
-    service = InspectionService(*open_storage(Settings(folder)), GE_FOOTER_RULE, part_reader=part_reader(),
-                                clock=lambda: 1_750_000_000.0)
+    service = InspectionService(*open_storage(Settings(folder)), GE_FOOTER_RULE, part_reader=training_part_reader(),
+                                clock=map(float, count(1_750_000_000)).__next__)
     answers = {"opened": service.open_inspection("inspector")}
     key = answers["opened"].inspection.id
-    for kind, name in PHOTOS.items():
-        photo = read_training_photo(name)
+    for name, (kind, file) in photos.items():
+        photo = read_training_photo(file)
         waiting = service.capture(key, kind, photo.data, CaptureSource.FIXTURE, photo.facts)
-        answers |= {f"{kind}_waiting": waiting,
-                    f"{kind}_confirmed": service.confirm(key, waiting.inspection.active_capture_id)}
+        answers |= {f"{name}_waiting": waiting,
+                    f"{name}_confirmed": service.confirm(key, waiting.inspection.active_capture_id)}
     return {step: to_json(snapshot) for step, snapshot in answers.items()}
 
 
@@ -67,7 +53,8 @@ def comparable(item: dict) -> dict:
 def test_the_front_end_is_tested_with_real_server_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     numbers = count(1)
     monkeypatch.setattr("uuid.uuid4", lambda: UUID(int=next(numbers) << 96))
-    now = json.dumps(whole_inspection(tmp_path))
+    now = json.dumps(whole_inspection(tmp_path / "part first", PART_FIRST)
+                     | whole_inspection(tmp_path / "tag first", TAG_FIRST))
     if not ANSWERS.exists():
         ANSWERS.write_text(json.dumps(json.loads(now), indent=1) + "\n", encoding="utf-8")
         pytest.fail(f"There were no answers to compare with. They are recorded now, in {ANSWERS}.")

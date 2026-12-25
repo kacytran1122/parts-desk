@@ -20,10 +20,10 @@ NAMES = (*PART_NAMES, *PLATE_NAMES)
 MODEL_NAME = "YOLOE-26"
 MODEL_EDGE = 640
 PADDING_GREY = 114
-MIN_SCORE = 0.25
+MIN_SCORE = 0.15  # low, because a missed part is worse than a wrong one: the inspector sees what was outlined
 MAX_OBJECTS = 20  # the clearest ones are kept
 SAME_OBJECT_OVERLAP = 0.6
-PLATE_MARGIN = 0.15  # the photo is meant to show a part, so a plate name has to be clearly stronger
+PLATE_MARGIN = 0.1  # the photo is meant to show a part, so a plate name has to be clearly stronger
 BOX_VALUES = 4  # each candidate is a box, one score per name, and the numbers that build its mask
 NAME_COLUMNS = slice(BOX_VALUES, BOX_VALUES + len(NAMES))
 
@@ -89,9 +89,10 @@ def _outline(mask: np.ndarray, corners: np.ndarray) -> np.ndarray | None:
 
 
 def _preference(scores: np.ndarray) -> np.ndarray:
-    """How strongly each name is preferred. Names below the minimum score are out."""
+    """How strongly each name is preferred. Names that are too weak are out."""
     is_part = np.arange(len(NAMES)) < len(PART_NAMES)
-    return np.where(scores >= MIN_SCORE, scores - np.where(is_part, 0, PLATE_MARGIN), -1)
+    preference = scores - np.where(is_part, 0, PLATE_MARGIN)
+    return np.where(preference >= MIN_SCORE, preference, -1)
 
 
 def _distinct(candidates: np.ndarray) -> np.ndarray:

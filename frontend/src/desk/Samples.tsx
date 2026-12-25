@@ -10,7 +10,7 @@ export function Samples({ kind }: { kind: Kind }) {
   const sheet = useSheet();
   const { samples: [first, ...more] } = SCENES[kind];
   const face = <><Icon lines={PAPER} />Training photo</>;
-  if (!first || !more.length) return <Action id="sample" quiet onPress={() => first && sheet.takeSample("sample", first)}>{face}</Action>;
+  if (!first || !more.length) return <Action id="sample" quiet onPress={() => first && sheet.takeSample("sample", kind, first)}>{face}</Action>;
   return (
     <>
       <Action id="sample" quiet opens="samples">{face}</Action>
@@ -22,7 +22,7 @@ export function Samples({ kind }: { kind: Kind }) {
         <ul>
           {[first, ...more].map((sample) => (
             <li key={sample.name}>
-              <button type="button" popoverTarget="samples" popoverTargetAction="hide" onClick={() => sheet.takeSample("sample", sample)}>
+              <button type="button" popoverTarget="samples" popoverTargetAction="hide" onClick={() => sheet.takeSample("sample", kind, sample)}>
                 <img src={`${TRAINING_PHOTOS}/${sample.file}`} alt="" width="1200" height="780" loading="lazy" />{sample.title}
               </button>
             </li>

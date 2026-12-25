@@ -13,7 +13,7 @@ from starlette.middleware import Middleware
 
 from partsdesk.api import routes_inspections
 from partsdesk.api.auth import require_operator
-from partsdesk.api.base import add_pages, new_app
+from partsdesk.api.base import add_pages, configuration, new_app
 from partsdesk.api.demo import create_demo
 from partsdesk.api.deps import ANALYSIS_LIMIT, FAILED_LOGIN_LIMIT, WRITE_LIMIT, SlidingWindow
 from partsdesk.api.gate import RequestGate
@@ -24,7 +24,7 @@ from partsdesk.rules import GE_FOOTER_RULE
 from partsdesk.service import (CorrectionError, InspectionService, NotFound, PartPhotosUnavailable, StaleCapture,
                                WorkflowError)
 from partsdesk.storage.database import StorageUnavailable
-from partsdesk.storage.factory import Storage, open_storage
+from partsdesk.storage.factory import open_storage
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import CaptureError
 from partsdesk.vision.part_photo import PartPhotoReader
@@ -36,10 +36,10 @@ ERRORS: dict[type[Exception], int] = {
 }
 
 
-def _service(settings: Settings, storage: Storage) -> InspectionService:
-    reader = (PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings))
-              if settings.part_model else None)
-    return InspectionService(*storage, GE_FOOTER_RULE, part_reader=reader)
+def _part_reader(settings: Settings) -> PartPhotoReader | None:
+    if settings.part_model is None:
+        return None
+    return PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings))
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -48,12 +48,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if problems:
         raise RuntimeError("Parts Desk configuration: " + " ".join(problems))
     if settings.public_demo:
-        return create_demo()
+        return create_demo(part_reader=_part_reader(settings), qr_width_mm=settings.qr_width_mm)
 
     storage = open_storage(settings)
     app = new_app(ERRORS, Middleware(RequestGate))
     app.state.settings, app.state.storage = settings, storage
-    app.state.service = _service(settings, storage)
+    app.state.service = InspectionService(*storage, GE_FOOTER_RULE, part_reader=_part_reader(settings))
     app.state.write_limiter = SlidingWindow(WRITE_LIMIT)
     app.state.failed_logins = SlidingWindow(FAILED_LOGIN_LIMIT)
     app.state.analysis_slots = asyncio.Semaphore(ANALYSIS_LIMIT)
@@ -62,6 +62,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/config", dependencies=[Depends(require_operator)])
     async def config() -> dict:
-        return {"mode": "drill", **({"part_photos": True} if app.state.service.reads_part_photos else {})}
+        return configuration(app.state.service.reads_part_photos)
 
     return app

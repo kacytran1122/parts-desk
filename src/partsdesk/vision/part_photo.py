@@ -1,7 +1,7 @@
 """Reads a photo of the part itself: the part, its data plate, and the training tag beside it."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -25,7 +25,7 @@ LINE, LINE_EDGE = ((0, 215, 255), 2), ((30, 30, 30), 5)  # yellow on dark, to be
 
 @dataclass(frozen=True)
 class SeenObject:
-    """Something the detector recognized. The outline is in photo pixels."""
+    """Something the detector recognized. The outline is in photo pixels, and drawn around the part on its picture."""
 
     name: str
     score: float
@@ -44,7 +44,7 @@ class SizeCheck:
 
 @dataclass(frozen=True)
 class PartReading:
-    part: SeenObject | None  # the clearest one
+    part: SeenObject | None  # the one nearest to the tag, or the largest one
     other_parts: int
     plate: SeenObject | None
     tags: tuple[LocatedTag, ...]  # one of each different tag, in a fixed order
@@ -71,6 +71,15 @@ class _Canvas:
         """How much of the first area lies on the second one."""
         first, second = self._area(outline), self._area(other)
         return float((first & second).sum() / max(first.sum(), 1))
+
+    def nearest_first(self, items: Iterable[Detection], tags: Iterable[LocatedTag]) -> tuple[Detection, ...]:
+        """The tag lies beside its part, so it shows which object is meant."""
+        elsewhere = ~np.logical_or.reduce([self._area(tag.outline) for tag in tags])
+        distance = cv2.distanceTransform(elsewhere.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        return tuple(sorted(items, key=lambda item: distance[self._area(item.outline)].min()))
+
+    def largest_first(self, items: Iterable[Detection]) -> tuple[Detection, ...]:
+        return tuple(sorted(items, key=lambda item: self._area(item.outline).sum(), reverse=True))
 
 
 def _is_the_tag(item: Detection, tag: LocatedTag, canvas: _Canvas) -> bool:
@@ -127,10 +136,9 @@ def _drawn_on(photo: np.ndarray, outline: tuple[Point, ...], lines: tuple[tuple[
     return encode_png(picture)
 
 
-def _cut_out(photo: np.ndarray, items: Iterable[Detection]) -> SeenObject | None:
-    """The clearest of these objects."""
+def _first(items: Iterable[Detection], picture_of: Callable[[Detection], bytes]) -> SeenObject | None:
     best = next(iter(items), None)
-    return SeenObject(best.name, best.score, best.outline, _crop(photo, best.box)) if best else None
+    return SeenObject(best.name, best.score, best.outline, picture_of(best)) if best else None
 
 
 def _unread(photo: np.ndarray, codes: tuple[tuple[Point, ...], ...]) -> bytes | None:
@@ -172,8 +180,10 @@ class PartPhotoReader:
             return [item for item in items if not any(_is_the_tag(item, tag, canvas) for tag in codes.tags)]
 
         parts, tags = _distinct(without_tags(seen.parts), canvas), _one_of_each(codes.tags)
-        part = _cut_out(photo, parts)
-        return PartReading(part, max(len(parts) - 1, 0), _cut_out(photo, without_tags(seen.plates)), tags,
+        ordered = canvas.nearest_first(parts, tags) if tags else canvas.largest_first(parts)
+        part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
+        plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))
+        return PartReading(part, max(len(parts) - 1, 0), plate, tags,
                            _straightened(photo, tags), len(codes.unread), _unread(photo, codes.unread),
                            self._size(photo, part, codes.tags, facts, canvas))
 

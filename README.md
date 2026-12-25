@@ -1,18 +1,18 @@
 # Parts Desk 2
 
-Parts Desk helps an inspector check an aircraft part when it arrives. It compares three photos: the **tag** on the part, its **release certificate** and, if you like, the **part itself**. First built at **Emory Hacks**.
+Parts Desk helps an inspector check an aircraft part when it arrives. You scan the **part itself**, with its **tag** beside it, and then its **release certificate**. Parts Desk finds the part, reads both papers and compares them. First built at **Emory Hacks**.
 
 It is a training tool with fictional records. It never approves a part. It collects evidence, shows what does not fit together, and leaves every decision to a human inspector.
 
-**[Try the demo in your browser](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)**, without signing in. It checks the two papers.
+**[Try the demo in your browser](https://parts-desk-demo.calmbush-d604ad0e.japaneast.azurecontainerapps.io)**, without signing in.
 
 [What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [The six layers](#the-six-layers) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
 
 ## What it checks
 
-1. **The tag.** Parts Desk reads the QR code on the training tag.
-2. **The certificate.** It reads the part number, the serial number and the description, and looks at the issuer's section in the footer.
-3. **The part (optional).** It finds the part and its data plate in a photo, reads a tag that lies beside it, and can estimate a rough size.
+1. **The part.** A small vision model (YOLOE-26) finds the part in the photo and draws its outline. Parts Desk can also estimate its rough size.
+2. **The tag.** It lies beside the part, in the same photo. Its QR code holds the part number and the serial number, and it is the ruler for the size. If the code cannot be read there, the camera asks for a photo of the tag alone.
+3. **The certificate.** Parts Desk reads the part number, the serial number and the description, and looks at the issuer's section in the footer.
 
 Every reading waits until the inspector confirms it, corrects it or asks for another photo. Three independent checks then use the confirmed values:
 
@@ -28,13 +28,17 @@ The app also plans, remembers and doubts itself. It says what to do next and why
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js](https://nodejs.org) 22.22.2 or newer, but no account and no key. The second line builds the pages. Repeat it only after a change to them.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js](https://nodejs.org) 22.22.2 or newer, but no account and no key.
 
 ```sh
 uv sync --locked
 (cd frontend && npm ci --ignore-scripts && npm run build)
-uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
+uv run --locked --script scripts/export_part_model.py data/part-model.onnx
+PARTS_DESK_PART_MODEL=data/part-model.onnx \
+  uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
+
+The second line builds the pages, and the third one the model that finds parts (about 42 MB). Repeat them only after a change. The third line downloads PyTorch, which the app itself does not need. Without the model, Parts Desk also works, but it starts with the tag and checks only the papers.
 
 Open <http://127.0.0.1:8000> and choose **Open the worksheet**. It starts with the camera, and your browser asks whether the page may use it. On your own computer, the app works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
 
@@ -42,7 +46,7 @@ Open <http://127.0.0.1:8000> and choose **Open the worksheet**. It starts with t
 
 This works without paper and without a camera, because the page has training photos.
 
-1. Under **Scan the tag**, press **Training photo**. The tag reads `1856M94P01` / `00482` and waits in **Confirm tag reading**. Nothing counts until you press **Confirm**.
+1. Under **Scan the part**, press **Training photo**. The model outlines the part, and the tag beside it reads `1856M94P01` / `00482`. Everything waits in **Confirm part photo**. Nothing counts until you press **Confirm**.
 2. Now the camera looks for the certificate. Press **Training photo**, pick **Matching serial · section missing**, then **Confirm**.
 3. Result: **IDs match**, **Issuer verification needed**, **Part named in notice**. The line **Next** says what to do now and why, and **Plan** opens all the steps. Open the crop of the blank section, the read text and the SHA-256 hashes, and the **Draft issuer verification request**.
 4. **Export evidence report** downloads the whole record as JSON.
@@ -62,38 +66,28 @@ To see the memory at work, do a second inspection with the same tag. The list **
 
 ### With the camera
 
-1. Print the [practice tag](src/partsdesk/static/fixtures/tag.png) and a [certificate](src/partsdesk/static/fixtures/missing.png), or open them on a second screen. More are in [static/fixtures/](src/partsdesk/static/fixtures/), and `uv run python scripts/make_fixtures.py` draws them again.
-2. Hold the tag inside the frame, press the round button and confirm the reading.
-3. Do the same with the certificate. Keep all four corner marks and the footer inside the frame.
+1. Print the [practice tag](src/partsdesk/static/fixtures/tag.png) and a [certificate](src/partsdesk/static/fixtures/missing.png). More are in [static/fixtures/](src/partsdesk/static/fixtures/), and `uv run python scripts/make_fixtures.py` draws them again.
+2. Lay the tag beside a part. Any small object will do for practice, such as a nut, a ring or a cup. Hold both inside the frame and press the round button.
+3. Look at the outline around the part and at the numbers, then confirm.
+4. Do the same with the certificate. Keep all four corner marks and the footer inside the frame.
+
+For a good photo of the part:
+
+- Lay the tag flat on the same table, close to the part, and keep other things away. When several objects lie there, the one nearest to the tag counts as the part.
+- Hold the camera about 45 to 60 degrees above the table. From lower down, the code is hard to read. From higher up, the height of the part cannot be seen.
+- Show all of the part with some space around it, and do not crop the photo afterwards.
+
+No part at hand? **Scan only the tag** goes on with the tag alone. You can scan the part later, from its card in the results.
+
+To get a size too, measure the QR code on your printed tag in millimetres, without its white border, and start the app with `PARTS_DESK_QR_WIDTH_MM=35` (or whatever you measured) in front of `PARTS_DESK_PART_MODEL`. The training photo has a size even without that.
 
 The live picture stays in your browser. Only the photo that you take goes to the server. **Choose a photo** sends a JPEG or PNG file instead.
 
 Browsers only allow the live camera on the computer that runs the app, or on a page with `https`, as every server from [Deploy](#deploy) has. On any other address, the two other buttons still work.
 
-### With a photo of the part
+### From another program
 
-This check needs a model file, about 42 MB. Build it once. That downloads PyTorch, which the app itself does not need:
-
-```sh
-uv run --locked --script scripts/export_part_model.py data/part-model.onnx
-```
-
-Then start the app with the model. The second setting is the width of the QR code on your printed tag in millimetres, without its white border. Leave it out if you do not want a size:
-
-```sh
-PARTS_DESK_PART_MODEL=data/part-model.onnx PARTS_DESK_QR_WIDTH_MM=35 \
-  uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
-```
-
-Once both papers are confirmed, the results have a card **Photo of the part**. Press **Scan the part** to open the camera again. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
-
-For a good photo:
-
-- Lay the tag flat beside the part, on the same table.
-- Hold the camera about 45 to 60 degrees above the table. From lower down, the code is hard to read. From higher up, the height of the part cannot be seen.
-- Show all of the part with some space around it, and do not crop the photo afterwards.
-
-Another program can send the photo too. The worksheet shows the number of the inspection after the word *CASE*; write its letters small. The answer names the capture that now waits for confirmation (`pending.id`):
+Another program can send the photos too. The worksheet shows the number of the inspection after the word *CASE*; write its letters small. The answer names the capture that now waits for confirmation (`pending.id`):
 
 ```sh
 curl --form photo=@part.jpg http://127.0.0.1:8000/api/inspections/INSPECTION/uploads/part
@@ -105,13 +99,13 @@ curl --request POST http://127.0.0.1:8000/api/inspections/INSPECTION/captures/CA
 ```mermaid
 flowchart LR
     photo([Photo]) --> inputs["inputs<br/>size, format, camera data"]
-    inputs -->|tag| qr[QR reader]
+    inputs -->|part with its tag| part["part agent<br/>detector, QR reader,<br/>size estimator"]
+    inputs -->|tag alone| qr[QR reader]
     inputs -->|certificate| papers["paper agent<br/>issuer agent"]
-    inputs -->|part| part["part agent<br/>detector, size estimator"]
-    qr --> inspector{{"Inspector confirms,<br/>corrects or retakes"}}
+    part --> inspector{{"Inspector confirms,<br/>corrects or retakes"}}
+    qr --> inspector
     papers --> reflection["reflection<br/>where the reading may be wrong"]
     reflection --> inspector
-    part --> inspector
     inspector --> rules[Three checks]
     inspector --> judge["judge<br/>disagreements, open questions"]
     inspector -->|corrections, confirmed numbers| memory[("memory<br/>earlier inspections,<br/>lessons, official texts")]
@@ -168,11 +162,20 @@ These layers are small on purpose:
 - **There is no language model.** The plan and the doubts are rules in plain Python. The same evidence always gives the same answer, it needs no key, and no photo leaves the server.
 - **The library is a word search, not a vector database.** It holds seven passages in our own words, each with a link to the official text. When none of them fits, it shows none. [The technical plan](docs/technical-plan.md#5-memory-doubts-and-plan) says how they were checked.
 - **Learning means counting.** The app counts which characters inspectors corrected on the last 200 certificates. It trains no model, and a lesson is only a hint.
-- **The public demo has only a part of this:** it reads the two papers, runs the three checks and waits for the inspector. The memory, the judge and the planner need the full app.
+- **The public demo has only a part of this:** it reads the photos, runs the three checks and waits for the inspector. The memory, the judge and the planner need the full app.
 
 ### What the part model can and cannot do
 
-In a small try with 27 freely licensed photos, it found a part in 9 of 12 photos of parts, all 5 data plates, and nothing in 10 photos of other things. In 3 of the photos of parts, it took something else for a data plate, such as a cardboard box. The search words were chosen on the same photos, so expect less from yours. It cannot tell which part it sees, and it does not read data plates. The judge always leaves that to the inspector.
+It finds an object and draws its outline. It cannot tell whether that is the right part, or a part at all. Its name for the object is only a hint, and it does not read data plates. The judge always leaves that to the inspector.
+
+| Tried on | What happened |
+|---|---|
+| 301 pictures of one part on a table: drawings, sections of the training photo, and photos of real rings and bearings placed on a drawn table | The right outline in all of them |
+| 12 freely licensed photos of parts | It outlined something in all of them, but not always every part, and not always a whole one. In 2 of them, it also took something else for a data plate |
+| 5 photos of data plates | It found 4. The fifth got an outline, but as a part |
+| 10 photos of other things | It outlined something in 7, such as a cup or a butterfly |
+
+The search words were chosen with the help of the same photos, so expect less from yours.
 
 ## Rough size
 
@@ -250,11 +253,12 @@ The server stops when nobody uses it. The free monthly allowance covers about 50
 
 ### The public demo
 
-A smaller version that everybody can try without signing in. The server reads the photos of the tag and the certificate and keeps nothing. The inspections stay in the visitor's browser. It does not check part photos. Use only made-up documents there.
+A smaller version that everybody can try without signing in. The server reads the photos and keeps nothing. The inspections stay in the visitor's browser. Use only made-up documents there.
 
 - **Pages.** They are the same as in the app and are built together with them, see [Front end](#front-end).
 - **Rules.** Because the inspections stay in the browser, [cases.ts](frontend/src/backends/cases.ts) repeats the rules in TypeScript. A test replays the same inspections through both versions and fails when they disagree.
-- **On your computer or in the container.** Set `PARTS_DESK_PUBLIC_DEMO=1` and leave the token and the database empty.
+- **Size.** Visitors print the tag in different sizes, so only the training photo gets one.
+- **On your computer or in the container.** Set `PARTS_DESK_PUBLIC_DEMO=1` and leave the token and the database empty. On your computer, set the part model too, as in [Try it](#try-it). The container already has it.
 
 ## Front end
 
@@ -297,7 +301,7 @@ GitHub runs all of this for every pull request to `main`. It also builds the con
 - **Secrets** come from the environment. They are never stored, logged or sent back. In the container, the server runs without root rights.
 - **Limits.** A photo can have 12 MB and 25 megapixels, an inspection 40 photos, and the server reads one photo at a time.
 
-With 1 CPU, reading a certificate took 4 to 15 seconds, and the server needed up to 1.3 GB of memory. The full app now reads both numbers twice, which takes about a third longer.
+With 1 CPU, a photo of the part took about 1 second and a certificate 4 to 15 seconds. The server needed up to 1.5 GB of its 2 GB of memory, when 12 visitors sent the largest photos at the same time. The full app now reads both numbers twice, which takes about a third longer.
 
 ## Licenses
 
@@ -306,7 +310,7 @@ Parts Desk is licensed under the [GNU AGPL 3.0](LICENSE). If you change it and l
 | Used for | What | License |
 |---|---|---|
 | Finding parts | YOLOE-26 by Ultralytics, from the YOLO26 family: code, weights and the exported model file | AGPL-3.0, or a paid license from Ultralytics |
-| Finding parts | MobileCLIP2 by Apple. It was used once, to turn our search words into the numbers in `scripts/part_prompts.npz` | Weights for research purposes only. Only [encode_part_prompts.py](scripts/encode_part_prompts.py) downloads them, not the app and not the container |
+| Finding parts | MobileCLIP2 by Apple. We only used it to turn our search words into the numbers in `scripts/part_prompts.npz` | Weights for research purposes only. Only [encode_part_prompts.py](scripts/encode_part_prompts.py) downloads them, not the app and not the container |
 | Rough size (optional) | Boxer by Meta, not included | Its own BOXER License since November 17, 2026, which allows commercial use. Older copies are for non-commercial use only (CC BY-NC 4.0) |
 | Rough size (optional) | The DINOv3 model file that Boxer needs, not included | DINOv3 License |
 | Reading text | RapidOCR | Apache-2.0 |
