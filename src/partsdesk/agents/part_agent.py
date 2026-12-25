@@ -19,6 +19,12 @@ def _part(item: SeenObject | None) -> AgentFinding:
     if item is None:
         return AgentFinding(Agent.PART, Subject.PART, "No part was found in the photo. The detector can miss small "
                                                       "parts, so go closer.", MODEL_NAME)
+    if ref := item.reference:
+        name = {"instrument": "aircraft instrument", "engine": "aircraft engine",
+                "radio": "radio equipment"}.get(ref.label, ref.label)
+        return AgentFinding(Agent.PART, Subject.PART, f"Possible {name}. Compare the museum example. "
+                            "The model and serial number are unverified.", "CLIP + Smithsonian", name,
+                            crop=EvidenceCrop.of(item.crop_png), text=(ref.title, ref.record))
     if item.foreground:
         hint = "Category unclear." if item.name == "unclassified object" else f"Possible {item.name}."
         return AgentFinding(Agent.PART, Subject.PART, f"{hint} Check the outline before continuing.",

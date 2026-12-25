@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import cv2
@@ -14,6 +14,7 @@ from partsdesk.vision.foreground import Foreground
 from partsdesk.vision.images import decode_image, encode_png, resized
 from partsdesk.vision.prompts import PLATE_NAMES
 from partsdesk.vision.qr import LocatedTag, Point, find_tags
+from partsdesk.vision.reference import Reference
 from partsdesk.vision.template import TAG_PAGE, Box
 
 MAX_CROP_EDGE = 1000
@@ -33,6 +34,7 @@ class SeenObject:
     outline: tuple[Point, ...]
     crop_png: bytes
     foreground: bool = False
+    reference: Reference | None = None
 
 
 @dataclass(frozen=True)
@@ -204,10 +206,11 @@ class PartPhotoReader:
         ordered = canvas.nearest_first(parts, tags) if tags else canvas.largest_first(parts)
         candidate = next(iter(ordered), None)
         part = None
+        vector = None
         if self._foreground and not tags and not codes.unread:
             result = self._foreground.find(photo)
             if result is not None:
-                edge, family = result
+                edge, family, vector = result
                 outline = tuple(map(tuple, edge.tolist()))
                 # Require independent evidence of a part. Saliency alone also outlines people and paper.
                 supported = family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
@@ -221,6 +224,14 @@ class PartPhotoReader:
                     parts = (part, *parts)
         if part is None:
             part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
+        # Search after segmentation. A catalogue hit cannot create a part, change a mask or supply a tag.
+        if self._foreground and self._foreground.index and part and vector is not None:
+            detail = self._foreground.detail(photo, edge)
+            match = self._foreground.index.search(vector, self._foreground.embed(detail))
+            if match and (not family or family == "aircraft engine or component" and match.label == "engine"
+                          or family == "flight instrument" and match.label == "instrument"
+                          or family == "avionics unit" and match.label in {"radio", "transmitter", "instrument"}):
+                part = replace(part, reference=match)
         plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))
         return PartReading(part, max(len(parts) - 1, 0), plate, tags,
                            _straightened(photo, tags), len(codes.unread), _unread(photo, codes.unread),

@@ -301,3 +301,7 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 .object-review .part-preview { display: grid; grid-template-columns: 1fr; }
 .object-review .part-preview .picture { width: 100%; height: auto; }
 .object-review .part-preview .picture img { height: auto; max-height: 42dvh; object-fit: contain; }
+
+.part-preview > div { min-width: 0; overflow-wrap: anywhere; }
+.part-preview .fold { margin-top: 8px; font-size: 14px; }
+.part-preview .fold a { display: block; color: var(--ink); margin-block: 8px; }

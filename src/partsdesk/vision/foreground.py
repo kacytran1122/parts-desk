@@ -6,6 +6,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from partsdesk.vision.reference import ReferenceIndex
+
 
 def _input(photo: np.ndarray, edge: int, mean: tuple, std: tuple) -> np.ndarray:
     rgb = cv2.resize(photo, (edge, edge), interpolation=cv2.INTER_AREA)[:, :, ::-1]
@@ -84,25 +86,39 @@ def _rim(photo: np.ndarray, edge: np.ndarray) -> np.ndarray:
 
 
 class Foreground:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, *, building: bool = False) -> None:
         options = ort.SessionOptions()
         options.intra_op_num_threads = options.inter_op_num_threads = 1
         options.enable_cpu_mem_arena = False
         self.segment = ort.InferenceSession(str(folder / "u2.onnx"), options, providers=["CPUExecutionProvider"])
         self.clip = ort.InferenceSession(str(folder / "vision.onnx"), options, providers=["CPUExecutionProvider"])
+        self.index = None if building else ReferenceIndex(Path(__file__).with_name("reference.npz"))
         with np.load(Path(__file__).with_name("families.npz")) as data:
             self.names, self.vectors = data["names"], data["vectors"]
 
-    def find(self, photo: np.ndarray) -> tuple[np.ndarray, str | None] | None:
+    @staticmethod
+    def detail(photo: np.ndarray, edge: np.ndarray) -> np.ndarray:
+        """Enlarge the subject with a little context, without drawing an outline on the pixels."""
+        lo, hi = edge.min(axis=0), edge.max(axis=0)
+        margin = max(hi - lo) * 0.10 + 1
+        x, y = np.maximum(0, lo - margin).astype(int)
+        right, bottom = (hi + margin).astype(int)
+        return photo[y:bottom, x:right]
+
+    def embed(self, photo: np.ndarray) -> np.ndarray:
+        pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
+        vector = self.clip.run(["image_embeds"], {"pixel_values": pixels})[0][0]
+        return vector / max(np.linalg.norm(vector), 1e-8)
+
+    def find(self, photo: np.ndarray) -> tuple[np.ndarray, str | None, np.ndarray | None] | None:
         h, w = photo.shape[:2]
         frame = cv2.resize(photo, (320, 320), interpolation=cv2.INTER_AREA)
         specimen = _specimen(frame)
         if specimen is not None:
-            return specimen * (w / 320, h / 320), "test specimen"
+            return specimen * (w / 320, h / 320), "test specimen", None
 
-        pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
-        vector = self.clip.run(["image_embeds"], {"pixel_values": pixels})[0][0]
-        family = _family(self.names, self.vectors @ (vector / max(np.linalg.norm(vector), 1e-8)))
+        vector = self.embed(photo)
+        family = _family(self.names, self.vectors @ vector)
         engine = family == "aircraft engine or component"
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         # Change the view before inference so a bench or rail is less likely to join a long engine.
@@ -127,5 +143,5 @@ class Foreground:
         if engine:
             rim = _rim(photo, edge)
             if rim is not edge:
-                return rim, "rotor"
-        return edge, family
+                return rim, "rotor", None
+        return edge, family, vector

@@ -15,11 +15,18 @@ const read = (capture?: Capture | null) => {
 
 export function OutlineReview({ part }: { part: Capture }) {
   const finding = part.agent_findings?.find((item) => item.subject === "part");
+  const [title, record] = finding?.source === "CLIP + Smithsonian" ? finding.text : [];
   return (
     <div className="part-preview">
       {finding?.has_crop && <Picture captureId={part.id} subject="part" title="Part outline" description={finding.claim} />}
       <div><h3>{finding?.value ?? "No outline found"}</h3>
-        <p className="sub">{finding?.has_crop ? "Visual hint only. Check the outline." : "Retake with the part centered."}</p>
+        {title && record?.startsWith("https://n2t.net/ark:/65665/") ? (
+          <details className="fold">
+            <summary>Similar museum part</summary>
+            <a href={record} target="_blank" rel="noreferrer">{title} ↗</a>
+            <p className="sub">Visual comparison only. The exact model is unverified.</p>
+          </details>
+        ) : <p className="sub">{finding?.has_crop ? "Visual hint only. Check the outline." : "Retake with the part centered."}</p>}
       </div>
     </div>
   );
