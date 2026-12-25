@@ -33,7 +33,7 @@ export function Icon({ lines }: { lines: string }) {
 export function Upload({ kind, children }: { kind: Kind; children: ReactNode }) {
   const sheet = useSheet();
   const [clip, setClip] = useState<{ file: File; id?: string } | null>(null);
-  const { inspection } = useSheetState();
+  const { inspection, isReady, working } = useSheetState();
   const owner = useRef<string | undefined>(undefined);
   const picker = useRef<HTMLInputElement>(null);
   const wanted = useRef(kind); // what the picker was opened for, because another tab may go on in the meantime
@@ -56,7 +56,7 @@ export function Upload({ kind, children }: { kind: Kind; children: ReactNode }) 
           setClip(null);
           void sheet.upload("upload", kind, photo);
         }} />}
-      <Action id="upload" quiet onPress={pick}>{children}</Action>
+      <Action id="upload" quiet disabled={sheet.quick && (!isReady || working !== null)} onPress={pick}>{children}</Action>
       <input ref={picker} type="file" accept={sheet.quick ? "image/png,image/jpeg,video/*" : "image/png,image/jpeg"} hidden onClick={() => { wanted.current = kind; owner.current = inspection?.id; }} onChange={send} />
     </>
   );
