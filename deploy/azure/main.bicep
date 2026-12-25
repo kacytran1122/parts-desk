@@ -24,12 +24,13 @@ param qrWidthMm string = ''
 param time string = utcNow('yyyyMMddHHmmss')
 
 var port = 8000
+var health = { path: '/healthz', port: port }
 
 resource environment 'Microsoft.App/managedEnvironments@2025-07-01' = {
   name: 'parts-desk'
   location: location
   properties: {
-    appLogsConfiguration: { destination: 'none' } // stored logs would cost extra; live ones can always be watched
+    // Without appLogsConfiguration, Azure stores no logs, which would cost extra. Live ones can always be watched.
     workloadProfiles: [{ name: 'Consumption', workloadProfileType: 'Consumption' }]
   }
 }
@@ -50,7 +51,6 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
     }
     template: {
       revisionSuffix: 'at${time}' // without a new name, a running server would keep the old token
-      terminationGracePeriodSeconds: 45 // the server itself takes up to 30 to finish a photo
       containers: [
         {
           name: 'parts-desk'
@@ -62,15 +62,11 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'PARTS_DESK_QR_WIDTH_MM', value: qrWidthMm }
           ]
           probes: [
-            // 50 seconds to start, because the database may have to wake up first.
-            { type: 'Startup', httpGet: { path: '/healthz', port: port }, periodSeconds: 5, failureThreshold: 10 }
-            {
-              type: 'Liveness'
-              httpGet: { path: '/healthz', port: port }
-              periodSeconds: 30
-              timeoutSeconds: 10
-              failureThreshold: 3
-            }
+            // The first two run every second, because the first visitor after a pause waits until the server is ready.
+            // It has 50 seconds to start, because the database may have to wake up first.
+            { type: 'Startup', httpGet: health, periodSeconds: 1, failureThreshold: 50 }
+            { type: 'Readiness', httpGet: health, periodSeconds: 1, timeoutSeconds: 10, failureThreshold: 10 }
+            { type: 'Liveness', httpGet: health, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 3 }
           ]
         }
       ]

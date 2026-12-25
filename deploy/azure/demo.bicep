@@ -9,12 +9,13 @@ param location string = resourceGroup().location
 param image string
 
 var port = 8000
+var health = { path: '/healthz', port: port }
 
 resource environment 'Microsoft.App/managedEnvironments@2025-07-01' = {
   name: 'parts-desk'
   location: location
   properties: {
-    appLogsConfiguration: { destination: 'none' } // stored logs would cost extra; live ones can always be watched
+    // Without appLogsConfiguration, Azure stores no logs, which would cost extra. Live ones can always be watched.
     workloadProfiles: [{ name: 'Consumption', workloadProfileType: 'Consumption' }]
   }
 }
@@ -30,7 +31,6 @@ resource demo 'Microsoft.App/containerApps@2025-07-01' = {
       ingress: { external: true, targetPort: port, transport: 'http', allowInsecure: false }
     }
     template: {
-      terminationGracePeriodSeconds: 45 // the server itself takes up to 30 to finish a photo
       containers: [
         {
           name: 'parts-desk-demo'
@@ -38,14 +38,10 @@ resource demo 'Microsoft.App/containerApps@2025-07-01' = {
           resources: { cpu: 1, memory: '2Gi' }
           env: [{ name: 'PARTS_DESK_PUBLIC_DEMO', value: '1' }]
           probes: [
-            { type: 'Startup', httpGet: { path: '/healthz', port: port }, periodSeconds: 5, failureThreshold: 10 }
-            {
-              type: 'Liveness'
-              httpGet: { path: '/healthz', port: port }
-              periodSeconds: 30
-              timeoutSeconds: 10
-              failureThreshold: 3
-            }
+            // The first two run every second, because the first visitor after a pause waits until the server is ready.
+            { type: 'Startup', httpGet: health, periodSeconds: 1, failureThreshold: 50 }
+            { type: 'Readiness', httpGet: health, periodSeconds: 1, timeoutSeconds: 10, failureThreshold: 10 }
+            { type: 'Liveness', httpGet: health, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 3 }
           ]
         }
       ]

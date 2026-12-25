@@ -16,6 +16,7 @@ chown -R partsdesk:partsdesk "$PARTS_DESK_DATA_DIR"
 # The database client looks for certificates in the home folder, and gives up when it may not look there.
 export HOME=/home/partsdesk
 # Not with runuser: told to stop, it gives the server only two seconds, too few to finish reading a photo.
+# Azure ends a server 30 seconds after asking it to stop. This one stops waiting for a photo a little earlier.
 exec setpriv --reuid partsdesk --regid partsdesk --init-groups --no-new-privs /app/.venv/bin/uvicorn \
     --factory partsdesk.api.app:create_app --host 0.0.0.0 --port "$PORT" \
-    --workers 1 --timeout-graceful-shutdown 30 --no-access-log
+    --workers 1 --timeout-graceful-shutdown 25 --no-access-log
