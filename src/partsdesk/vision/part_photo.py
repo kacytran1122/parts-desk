@@ -176,6 +176,16 @@ def _keep_shape(part: SeenObject | None, family: str | None, outline: tuple[Poin
             and canvas.share(part.outline, outline) > 0.85 and canvas.share(outline, part.outline) > 0.85)
 
 
+def _assembly(part: SeenObject | None, outline: tuple[Point, ...], canvas: _Canvas) -> tuple[Point, ...]:
+    """Saliency can stop at a hub. Prefer a containing object when the masks agree on the core.
+
+    Require near-total containment and bound the extra area to avoid switching to a broad background.
+    """
+    if part and canvas.share(outline, part.outline) > 0.95 and 1 / 3 < canvas.share(part.outline, outline) < 0.9:
+        return part.outline
+    return outline
+
+
 class PartPhotoReader:
     def __init__(self, detector: PartDetector, estimator: SizeEstimator | None = None,
                  foreground: Foreground | None = None) -> None:
@@ -201,6 +211,7 @@ class PartPhotoReader:
                 supported = family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
                                           > MOSTLY for item in parts)
                 if supported and not _keep_shape(part, family, outline, canvas):
+                    outline = _assembly(part, outline, canvas)
                     part = SeenObject(family or "unclassified object", None, outline,
                                       _drawn_on(photo, outline, (outline,)), True)
                     parts = tuple(item for item in parts if canvas.share(item.outline, outline) <= MOSTLY)

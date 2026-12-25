@@ -31,3 +31,16 @@ def test_strong_shape_survives_abstention_only_when_regions_agree():
     assert _keep_shape(cylinder, None, outline, canvas)
     assert not _keep_shape(cylinder, "flight instrument", outline, canvas)
     assert not _keep_shape(cylinder, None, ((0, 0), (600, 0), (600, 600), (0, 600)), canvas)
+
+
+def test_assembly_can_expand_a_hub_but_not_to_an_offset_stand_or_background():
+    from partsdesk.vision.part_photo import SeenObject, _assembly, _Canvas
+
+    canvas = _Canvas(np.zeros((640, 640, 3), dtype=np.uint8))
+    hub = ((150, 150), (350, 150), (350, 350), (150, 350))
+    wheel = ((100, 100), (400, 100), (400, 400), (100, 400))
+    stand = ((100, 270), (400, 270), (400, 500), (100, 500))
+    background = ((0, 0), (600, 0), (600, 600), (0, 600))
+    for outline, expected in ((wheel, wheel), (stand, hub), (background, hub)):
+        item = SeenObject("metal object", .45, outline, b"")
+        assert _assembly(item, hub, canvas) == expected
