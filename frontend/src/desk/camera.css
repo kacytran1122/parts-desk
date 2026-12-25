@@ -124,3 +124,9 @@
   .finder-view .example { object-fit: contain; object-position: center 36%; }
   .finder:has(.trouble) .finder-head { background: var(--ground); padding-bottom: 8px; }
 }
+.finder:has(.trouble) .outline { opacity: .32; position: absolute; inset: 0; height: 72%; width: 100%; pointer-events: none; }
+.finder:has(.trouble) .finder-aim { position: relative; }
+.finder:has(.trouble) .trouble { position: relative; }
+@media (max-width: 960px) {
+  .finder:has(.trouble) .outline { height: 58%; }
+}

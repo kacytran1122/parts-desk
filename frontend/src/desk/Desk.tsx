@@ -13,6 +13,7 @@ import { Judge } from "./Judge";
 import { History, Progress, Summary } from "./Overview";
 import { CertificateCard, TagCard } from "./Papers";
 import { PartCard } from "./PartCard";
+import { Review, OutlineReview } from "./Review";
 import { Rehearse } from "./Rehearse";
 import { SheetContext, useSheet, useSheetState } from "./sheet";
 import { STEP_OF_STAGE } from "./words";
@@ -77,7 +78,14 @@ function Scanned({ inspection }: { inspection: Inspection }) {
 }
 
 function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
-  const { hints = [], pending, stage, tag } = inspection;
+  const sheet = useSheet();
+  const { hints = [], pending, stage, tag, staged, certificate } = inspection;
+  if (sheet.quick) {
+    if ((pending?.kind === "certificate" && staged?.length) || (certificate && !pending)) {
+      return <Review key={pending?.id ?? certificate?.id} inspection={inspection} />;
+    }
+    if (!pending) return null;
+  }
   if (!(stage in STEP_OF_STAGE)) throw new Error("The answer was no inspection."); // the boundary around this says so
   return (
     <>
@@ -91,6 +99,16 @@ function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
 function Foot({ notice }: { notice: string }) {
   const sheet = useSheet();
   const { earlier, inspection } = useSheetState();
+  if (sheet.quick) {
+    if (inspection?.pending || inspection?.certificate) return null;
+    const part = inspection?.staged?.find((entry) => entry.kind === "part");
+    return <div className="desk-foot">
+      <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button. Cases stay in this browser.</p>
+      {part && inspection?.stage === "awaiting_tag" && <details className="fold"><summary>Review part photo</summary><OutlineReview part={part} /></details>}
+      {earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Last review</Action>}
+      {inspection && <Action id="new" quiet onPress={sheet.startOver}>Start over</Action>}
+    </div>;
+  }
   const isWithoutResults = !inspection || !hasResults(inspection);
   return (
     <div className="desk-foot">
@@ -105,6 +123,7 @@ function Foot({ notice }: { notice: string }) {
 }
 
 function Page({ needsToken, notice }: Pick<Backend, "needsToken" | "notice">) {
+  const sheet = useSheet();
   const state = useSheetState();
   const { inspection, next, working } = state;
   const subject = subjectOf(state);
@@ -121,7 +140,7 @@ function Page({ needsToken, notice }: Pick<Backend, "needsToken" | "notice">) {
         {inspection && <ErrorBoundary key={inspection.id}><CaseOnTheDesk inspection={inspection} /></ErrorBoundary>}
         <Foot notice={notice} />
         {needsToken && <Access />}
-        {!inspection && <Rehearse />}
+        {!inspection && !sheet.quick && <Rehearse />}
       </div>
     </main>
   );

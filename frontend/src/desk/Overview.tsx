@@ -12,10 +12,12 @@ const CHECKS = [
 
 export function Progress({ inspection }: { inspection: Inspection | null }) {
   const { noPartPhotos } = useSheetState();
-  const steps = [noPartPhotos ? "Tag" : "Part", "Certificate", "Review"];
+  const sheet = useSheet();
+  const reviewing = sheet.quick && inspection?.pending?.kind === "certificate";
+  const steps = [noPartPhotos || (sheet.quick && inspection?.stage === "awaiting_tag" && inspection.staged?.length) ? "Tag" : "Part", "Certificate", "Review"];
   // A photo of the part begins the inspection. After both papers, it belongs to the review.
   const isFirstScan = inspection?.stage === "confirming_part" && !inspection.certificate;
-  const current = isFirstScan ? 0 : STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
+  const current = reviewing ? 2 : isFirstScan ? 0 : STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
   return (
     <ol className="stepper" id="steps" aria-label="Inspection progress">
       {steps.map((name, step) => (

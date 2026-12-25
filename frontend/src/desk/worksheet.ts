@@ -56,7 +56,7 @@ export function subjectOf({ inspection, extra, noPartPhotos }: Aim): Kind | null
   if (stage === "awaiting_certificate") return "certificate";
   if (stage === "review_ready") return extra;
   if (stage !== "awaiting_tag") return null;
-  if (noPartPhotos) return "tag";
+  if (noPartPhotos || inspection?.staged?.length) return "tag";
   // The object comes first. Its tag is needed alone only when the photo of the part did not show its numbers.
   return extra ?? nextTask(inspection?.plan)?.photo ?? (inspection?.part ? "tag" : "part");
 }
@@ -128,6 +128,10 @@ export class Worksheet {
     this.#watchers.add(watcher);
     return () => void this.#watchers.delete(watcher);
   };
+  get quick(): boolean { return Boolean(this.#backend.confirmReview); }
+  confirmReview = (captureId: string, tag: Corrections, paper: Corrections) =>
+    this.#onCase("confirm", ({ id }) => this.#backend.confirmReview!(id, captureId, tag, paper), null);
+
   get isBusy(): boolean {
     return this.#busy;
   }
@@ -226,7 +230,7 @@ export class Worksheet {
 
   /** Free the pictures of photos that are no longer on the page. */
   #freePictures(now: Inspection | null) {
-    const kept = [now?.pending, now?.certificate, now?.part, now?.latest_certificate_attempt].map((capture) => capture?.id);
+    const kept = [...(now?.staged ?? []), now?.pending, now?.certificate, now?.part, now?.latest_certificate_attempt].map((capture) => capture?.id);
     for (const [key, address] of this.#pictures) {
       if (kept.includes(key.split(" ")[0])) continue;
       this.#pictures.delete(key);
@@ -240,7 +244,10 @@ export class Worksheet {
     await this.#askAboutPartPhotos();
     if (kind === "part" && this.#state.noPartPhotos) throw new Error(this.#state.noPartPhotos);
     const { id } = this.#state.inspection ?? await this.#openCase();
-    const now = await send(id);
+    let now = await send(id);
+    if (this.#backend.stageScan && now.pending && !now.certificate && kind !== "certificate") {
+      now = await this.#backend.stageScan(id, now.pending.id);
+    }
     if (this.#state.isVisit) return now; // the inspection on the desk keeps its place
     // Only now does the new inspection take the place of the last one. A blurry photo must not cost anybody that.
     this.#withMemory((memory) => memory.setItem(SAVED_CASE, id));

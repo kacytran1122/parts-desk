@@ -105,6 +105,8 @@ const sample = async (name: string) =>
 
 export const backend: Backend = {
   needsToken: false,
+  stageScan: (id, captureId) => update(id, (item) => cases.stageScan(item, captureId)),
+  confirmReview: (id, captureId, tag, paper) => update(id, (item) => cases.confirmReview(item, captureId, tag, paper)),
   notice: "Cases stay in this browser. The server discards photos after analysis.",
   memory: () => localStorage,
   signIn: () => {},

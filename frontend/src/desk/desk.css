@@ -264,3 +264,32 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
   .part-next { flex-direction: column; align-items: stretch; gap: 14px; }
   .how-to { align-self: center; }
 }
+
+.review-sheet { max-width: 830px; margin: 0 auto; }
+.review-sheet .bar { flex-wrap: wrap; gap: 10px; }
+.part-preview { display: flex; gap: 18px; align-items: center; padding: 12px; background: var(--wash); border-radius: 16px; }
+.part-preview h3::first-letter { text-transform: uppercase; }
+.part-preview .picture { width: 124px; flex: none; border-radius: 10px; }
+.part-preview img { height: 92px; }
+.compare { display: grid; grid-template-columns: minmax(96px,.7fr) repeat(2,minmax(0,1fr)); gap: 8px; }
+.compare > b { font-size: 13px; color: var(--faded); }
+.pair { display: contents; }
+.pair > * { align-self: center; font-weight: 700; overflow-wrap: anywhere; }
+.pair strong, .pair input { padding: 10px; border-radius: 10px; font: 700 16px var(--mono); }
+.pair[data-conflict] > :is(strong,input), .attention { background: var(--warn-bg); color: var(--warn); }
+.attention { padding: 8px 12px; border-radius: 8px; font-weight: 700; }
+.checkline { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--edge); padding-top: 12px; }
+.review-sheet .evidence { margin: 0; box-shadow: none; border: 0; }
+.review-sheet .evidence .bar { display: none; }
+@media(max-width: 580px) {
+  .review-sheet { padding: 14px; }
+  .review-sheet .bar h2 { font-size: 22px; }
+  .compare { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .compare > b:first-child { display: none; }
+  .pair > span { grid-column: 1 / -1; font-size: 13px; }
+  .pair strong, .pair input { padding: 6px; }
+  .part-preview { gap: 10px; }
+  .part-preview .picture { width: 86px; }
+  .part-preview img { height: 74px; }
+  .checkline { font-size: 14px; }
+}

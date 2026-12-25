@@ -114,6 +114,7 @@ export interface Inspection {
   stage: Stage;
   review_status: string;
   pending: Capture | null;
+  staged?: Capture[];
   tag: Capture | null;
   certificate: Capture | null;
   latest_certificate_attempt: Capture | null;
@@ -137,6 +138,8 @@ export interface Corrections {
 
 /** Where cases are kept. The app asks its server, and the public site keeps them in the browser. */
 export interface Backend {
+  stageScan?: (id: string, captureId: string) => Promise<Inspection>;
+  confirmReview?: (id: string, captureId: string, tag: Corrections, certificate: Corrections) => Promise<Inspection>;
   needsToken: boolean;
   /** What a visitor should know before starting. */
   notice: string;

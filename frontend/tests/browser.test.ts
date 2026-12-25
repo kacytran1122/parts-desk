@@ -181,3 +181,30 @@ function textOf(file: Blob): Promise<string> {
     reader.readAsText(file);
   });
 }
+
+test("defer a part and tag, retake paper, then confirm all corrections atomically", async () => {
+  const { id } = await site.open();
+  answerWith({ ...SCAN, part: null, serial: null });
+  const first = await site.takeSample(id, "part");
+  expect((await site.stageScan!(id, first.pending!.id)).stage).toBe("awaiting_tag");
+  answerWith(TAG);
+  const tag = await site.takeSample(id, "tag");
+  expect((await site.stageScan!(id, tag.pending!.id)).stage).toBe("awaiting_certificate");
+  await reload();
+  const saved = await site.load(id);
+  expect(saved.staged).toHaveLength(2);
+  expect(saved.events.some((event) => event.type === "capture_confirmed")).toBe(false);
+  answerWith(CERTIFICATE);
+  const paper = await site.takeSample(id, "clean");
+  expect((await site.retake(id, paper.pending!.id)).stage).toBe("awaiting_certificate");
+  const next = await site.takeSample(id, "clean");
+  const commit = (serial: string) => site.confirmReview!(id, next.pending!.id, { serial: "00031" }, { serial });
+  await expect(commit("!")).rejects.toThrow(/Corrections/);
+  expect((await site.load(id)).tag).toBeNull();
+  const review = await commit("00031");
+  expect(review.tag?.confirmed?.serial).toBe("00031");
+  expect(review.certificate?.confirmed?.serial).toBe("00031");
+  expect(review.part?.confirmed?.serial).toBeNull();
+  expect(review.stage).toBe("review_ready");
+  await expect(commit("123")).rejects.toThrow(/active candidate/);
+});

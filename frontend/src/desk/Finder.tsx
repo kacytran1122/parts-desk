@@ -43,7 +43,7 @@ function OtherWay({ subject }: { subject: Kind }) {
   const button = (words: string, to: Kind | null) =>
     <button type="button" className="cta-quiet finder-other" onClick={() => sheet.photograph(to)}>{words}</button>;
   if (inspection?.stage === "review_ready") return button("Back to the results", null);
-  if (subject === "certificate" || noPartPhotos) return null;
+  if (subject === "certificate" || inspection?.staged?.length || noPartPhotos) return null;
   return subject === "part" ? button("Scan only the tag", "tag") : button("Scan the part with its tag", "part");
 }
 
@@ -95,16 +95,16 @@ export function Finder({ subject }: { subject: Kind | null }) {
       <div className="finder-head">
         <h2 id="camera-title" ref={heading} tabIndex={-1}>{title}</h2>
         {/* A screen reader hears the message from the status line. */}
-        {message && isAboutPhoto && !working ? <p className="finder-message" aria-hidden="true">{message}</p> : <p id="camera-hint">{hint}</p>}
+        {message && isAboutPhoto && !working ? <p className="finder-message" aria-hidden="true">{message}</p> : !sheet.quick && <p id="camera-hint">{hint}</p>}
         <CameraChoice camera={camera} />
       </div>
       <div className="finder-view">
         <video ref={camera.video} onLoadedData={camera.onPicture} autoPlay muted playsInline aria-hidden="true" />
-        {isProblem(look) && <img className="example" src={kind === "part" ? "/static/img/part.webp" : kind === "tag" ? "/static/fixtures/tag.png" : "/static/fixtures/clean.png"} alt="" />}
+        {isProblem(look) && !sheet.quick && <img className="example" src={kind === "part" ? "/static/img/part.webp" : kind === "tag" ? "/static/fixtures/tag.png" : "/static/fixtures/clean.png"} alt="" />}
         {photoBeingRead && <img src={photoBeingRead} alt="" />}
       </div>
       <div className="finder-aim">
-        {look === "live" && <Outline {...shape} />}
+        {(look === "live" || (sheet.quick && isProblem(look))) && <Outline {...shape} />}
         {look === "starting" && <p className="finder-wait"><b>Starting the camera…</b>Your browser may ask you to allow it.</p>}
         {look === "reading" && <p className="finder-wait"><b>Reading the photo…</b></p>}
         {isProblem(look) && <Trouble problem={look} onRetry={tryAgain} />}

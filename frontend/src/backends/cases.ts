@@ -41,6 +41,7 @@ export interface StoredCase {
   created_at: number;
   updated_at: number;
   active: string | null;
+  staged?: string[];
   captures: StoredCapture[];
   events: HistoryEvent[];
 }
@@ -227,10 +228,35 @@ export function confirm(item: StoredCase, captureId: string, corrections: Correc
   return addEvent(updated, "capture_confirmed", detail, missingPaper(updated));
 }
 
+/** Keep early scans pending until a single review. No confirmation event is written here. */
+export function stageScan(item: StoredCase, captureId: string): StoredCase {
+  const scan = activeCapture(item, captureId);
+  if (scan.kind === "certificate" || latest(item, "certificate", "confirmed")) return item;
+  const staged = item.staged ?? [];
+  if (staged.length && scan.kind !== "tag") throw new Error("Scan the tag or start over.");
+  const hasTag = scan.kind === "tag" || (scan.raw.part && scan.raw.serial);
+  return addEvent({ ...item, active: null, staged: [...staged, scan.id] }, "scan_staged",
+    "Saved for review.", hasTag ? "awaiting_certificate" : "awaiting_tag");
+}
+
+/** The browser writes the full review in one transaction, or none of it. */
+export function confirmReview(item: StoredCase, id: string, tag: Corrections, certificate: Corrections) {
+  const final = activeCapture(item, id);
+  if (final.kind !== "certificate" || !item.staged?.length) throw new Error("Reload the latest review.");
+  let updated: StoredCase = { ...item, staged: undefined };
+  for (const scanId of item.staged) {
+    const scan = item.captures.find((entry) => entry.id === scanId);
+    if (!scan || scan.status !== "pending") throw new Error("Reload the latest review.");
+    const hasTag = scan.kind === "tag" || (scan.raw.part && scan.raw.serial);
+    updated = confirm({ ...updated, active: scanId }, scanId, hasTag ? tag : {});
+  }
+  return confirm({ ...updated, active: id }, id, certificate);
+}
+
 export function retake(item: StoredCase, captureId: string): StoredCase {
   const { kind } = activeCapture(item, captureId);
   const updated = { ...reject(item, captureId), active: null };
-  return addEvent(updated, "capture_retaken", `${REJECTED[kind]} rejected. Retake requested.`, missingPaper(updated));
+  return addEvent(updated, "capture_retaken", `${REJECTED[kind]} rejected. Retake requested.`, item.staged?.length ? "awaiting_certificate" : missingPaper(updated));
 }
 
 export function close(item: StoredCase): StoredCase {
@@ -315,6 +341,7 @@ export function view(item: StoredCase): Inspection {
   const report = {
     id: item.id, mode: "drill", stage: item.stage, created_at: item.created_at, updated_at: item.updated_at,
     review_status: reviewStatus(...findings),
+    ...(item.staged?.length && { staged: item.staged.map((id) => captureView(item.captures.find((c) => c.id === id))!) }),
     pending: captureView(item.captures.find((capture) => capture.id === item.active)),
     tag: captureView(tag), certificate: captureView(certificate), part: captureView(latest(item, "part", "confirmed")),
     latest_certificate_attempt: captureView(attempt),
