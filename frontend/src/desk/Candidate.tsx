@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Capture, Kind } from "../backends/types";
 import { Action } from "./controls";
 import { Proofs, Strip } from "./Picture";
-import { useSheet } from "./sheet";
+import { useSheet, useSheetState } from "./sheet";
 import { label } from "./words";
 
 const TITLES: Record<Kind, string> = {
@@ -34,6 +34,7 @@ function Correction({ id, name, longest, value, onChange }: CorrectionProps) {
  */
 export function Candidate({ pending }: { pending: Capture }) {
   const sheet = useSheet();
+  const { photo } = useSheetState();
   const [part, setPart] = useState("");
   const [serial, setSerial] = useState("");
   const isPart = pending.kind === "part";
@@ -44,6 +45,7 @@ export function Candidate({ pending }: { pending: Capture }) {
       <p>{isPart ? PART_PHOTO_NOTE : pending.reason}</p>
       {isPart ? <Proofs id="candidate-proofs" capture={pending} /> : (
         <>
+          {photo?.captureId === pending.id && <img className="own-photo" src={photo.address} alt={`The ${pending.kind} that was read`} />}
           <dl className="fields">
             <div><dt>Part number</dt><dd>{pending.raw.part ?? "Unread"}</dd><Strip id="part-strip" capture={pending} subject="part_number" /></div>
             <div><dt>Serial number</dt><dd>{pending.raw.serial ?? "Unread"}</dd><Strip id="serial-strip" capture={pending} subject="serial_number" /></div>
@@ -60,7 +62,7 @@ export function Candidate({ pending }: { pending: Capture }) {
       )}
       <div className="buttons">
         <Action id="confirm" onPress={() => sheet.confirm(pending.id, corrections)}>Confirm</Action>
-        <Action id="retake" quiet onPress={() => sheet.retake(pending.id)}>Retake</Action>
+        <Action id="retake" quiet onPress={() => sheet.retake(pending)}>Retake</Action>
       </div>
     </section>
   );

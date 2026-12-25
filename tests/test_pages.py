@@ -1,6 +1,7 @@
 """The landing page and the worksheet, as `npm run build` in frontend/ leaves them for the app and the public demo."""
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from html import unescape
@@ -15,6 +16,7 @@ from bench_scene import training_scene
 from partsdesk.api.base import PAGES
 from partsdesk.domain import CaptureKind, CaptureSource
 from partsdesk.inputs.training import FOLDER as PHOTOS
+from partsdesk.vision.template import ANCHORS, MARKER_SIZE, PAGE, TAG_PAGE, TAG_QR
 
 ROOT = Path(__file__).resolve().parents[1]
 APP, DEMO = PAGES / "app", PAGES / "public"
@@ -145,6 +147,15 @@ def test_nothing_moves_for_people_who_asked_for_less_motion(name: str) -> None:
     still, blocks = re.subn(r"@media \(prefers-reduced-motion: no-preference\) \{" + inside + r"\}", "", STYLES[name])
     assert blocks == 1
     assert not re.search(r"@keyframes|(?<![\w-])(?:animation|transition|scroll-behavior)[\w-]*:", still)
+
+
+def test_the_camera_looks_for_papers_in_the_shape_that_is_printed() -> None:
+    scenes = (ROOT / "frontend/src/desk/scenes.ts").read_text(encoding="utf-8")
+    shapes = re.findall(r"size: (\[.*?\]),\s+squares: (\[.*\])", scenes)
+    tag, certificate, _ = [(tuple(json.loads(size)), json.loads(squares)) for size, squares in shapes]
+    left, top, right, _ = TAG_QR
+    assert tag == (TAG_PAGE, [[left, top, right - left]])
+    assert certificate == (PAGE, [[x, y, MARKER_SIZE] for x, y in ANCHORS.values()])
 
 
 def landing(start: str, end: str) -> str:

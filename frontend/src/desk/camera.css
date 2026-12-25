@@ -1,0 +1,90 @@
+/* The camera. On a phone, its picture fills the page, and the words and the buttons lie over it. */
+.finder {
+  --ground: #070c16; --veil: rgb(7 12 22 / 0.86); --tall: clamp(320px, 100svh - 160px, 820px);
+  position: relative; isolation: isolate; display: grid; overflow: hidden;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: var(--tall); margin-bottom: 18px;
+  border: 2px solid var(--edge); border-radius: 28px; background: var(--ground); color: var(--ink);
+}
+.finder-view { position: relative; z-index: -1; grid-area: 1 / 1 / -1 / 2; overflow: hidden; }
+/* camera.ts cuts the photo in the same way, so that it shows what the inspector saw. */
+.finder-view > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.finder-view img { background: var(--ground); object-fit: contain; }
+
+.finder-head { z-index: 1; display: grid; grid-area: 1 / 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 14px; padding: 16px 18px 28px; background: linear-gradient(var(--veil) 45%, transparent); }
+.finder-head h2 { font-size: 23px; letter-spacing: -0.025em; line-height: 1.25; }
+.finder-head h2:focus { outline: none; }
+.finder-head p { grid-column: 1 / -1; font-size: 15px; line-height: 1.45; }
+.finder-message { color: var(--warn); font-weight: 700; }
+.camera-choice { display: flex; grid-area: 1 / 2; align-items: center; margin: 0; }
+.camera-choice .icon { position: absolute; margin-left: 12px; pointer-events: none; }
+.camera-choice select { width: 100%; max-width: 150px; min-height: 44px; padding: 8px 12px 8px 42px; border-color: var(--edge); background: var(--veil); font-size: 14px; font-weight: 700; text-overflow: ellipsis; }
+
+/* The shape of the paper. Whatever lies outside is dimmed. */
+.finder-aim { display: grid; grid-area: 2 / 1; min-height: 0; place-items: center; }
+.outline { width: 100%; height: 100%; min-height: 0; padding: 2px 20px; overflow: visible; }
+.outline-shade { fill: rgb(7 12 22 / 0.5); }
+.outline rect { fill: none; stroke: rgb(255 255 255 / 0.75); stroke-width: 2px; stroke-dasharray: 7 7; vector-effect: non-scaling-stroke; }
+.outline-corners { fill: none; stroke: var(--flare); stroke-width: 5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.finder-wait, .trouble { max-width: 340px; padding: 18px 22px; border-radius: 20px; background: var(--veil); color: var(--faded); text-align: center; }
+.finder-wait b, .trouble b { display: block; color: var(--ink); font-size: 19px; line-height: 1.35; }
+.trouble .cta-quiet { margin-top: 14px; }
+
+.finder-hand { z-index: 1; display: grid; grid-area: 3 / 1; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; gap: 10px; padding: 28px 12px 16px; background: linear-gradient(transparent, var(--veil) 55%); }
+.finder-hand > .cta-quiet { min-height: 58px; flex-direction: column; gap: 4px; padding: 6px 6px 8px; border-color: transparent; background: none; box-shadow: none; font-size: 13px; }
+.finder-hand > .cta-quiet:active { background: var(--wash); }
+.finder-hand > .finder-back { grid-column: 1 / -1; min-height: 40px; border-color: var(--edge); }
+/* Without a camera there is no picture to fit, only advice that must not be cut off, and the two other ways to a photo. */
+.finder:has(.trouble) { height: auto; min-height: var(--tall); }
+.finder:has(.trouble) .finder-hand { grid-template-columns: 1fr 1fr; }
+.shutter { width: 76px; height: 76px; padding: 5px; border: 4px solid #fff; border-radius: 50%; background: var(--flare) content-box; }
+.shutter:active { padding: 10px; }
+.shutter[aria-disabled] { opacity: 0.4; cursor: default; }
+@media (hover: hover) {
+  .finder-hand > .cta-quiet:hover { border-color: var(--flare); }
+  .shutter:hover:not([aria-disabled]) { padding: 3px; }
+}
+
+/* The training photos of the certificate */
+.samples { width: min(100% - 28px, 760px); max-height: min(100svh - 28px, 720px); padding: 20px 22px 22px; border: 2px solid var(--edge); border-radius: 26px; background: var(--sheet); color: var(--ink); }
+.samples::backdrop { background: rgb(7 12 22 / 0.72); }
+.samples h3 { font-size: 21px; letter-spacing: -0.02em; }
+.samples ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-top: 16px; padding: 0; list-style: none; }
+.samples li button { display: grid; width: 100%; height: 100%; align-content: start; gap: 9px; padding: 8px 8px 12px; border: 2px solid var(--edge); border-radius: 18px; background: var(--well); font-size: 14px; font-weight: 800; line-height: 1.35; text-align: left; }
+.samples li img { border-radius: 11px; background: #fff; }
+@media (hover: hover) { .samples li button:hover { border-color: var(--flare); } }
+@media (max-width: 620px) {
+  .samples { padding: 14px 16px 16px; }
+  .samples ul { gap: 8px; margin-top: 12px; }
+  .samples li button { grid-template-columns: 104px 1fr; align-items: center; gap: 14px; padding: 6px 12px 6px 6px; }
+}
+
+/* On a wide screen, and on a phone held sideways, the picture gets the full height and the buttons stand beside it. */
+@media (min-width: 961px), (orientation: landscape) and (max-height: 480px) {
+  .finder { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(210px, 27%, 310px); background: var(--sheet); }
+  .finder-view, .finder-aim { grid-area: 1 / 1 / -1 / 2; }
+  .finder-view { background: var(--ground); }
+  .finder-aim { overflow: hidden; }
+  .finder-head { grid-area: 1 / 2; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 26px 24px 0; background: none; }
+  .finder-head h2 { font-size: 26px; }
+  .camera-choice { grid-area: auto; margin-top: 8px; }
+  .camera-choice select { max-width: none; background: var(--well); }
+  .finder-hand { grid-area: 2 / 2; grid-template-columns: 1fr 1fr; align-self: end; gap: 18px 8px; padding: 0 16px 20px; background: none; }
+  .shutter { grid-area: 1 / 1 / 2 / -1; width: 88px; height: 88px; }
+}
+@media (min-width: 961px) {
+  .finder { --tall: clamp(420px, 100svh - 232px, 820px); }
+  .outline { padding: 16px 22px; }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  /* The camera and the steps do not fit on this screen together, and the camera comes first. */
+  #desk { display: flex; flex-direction: column; }
+  .finder { --tall: max(270px, 100svh - 32px); order: -1; }
+  .finder-head { padding: 16px 16px 0; }
+  .finder-head h2 { font-size: 20px; }
+  .finder-head p { font-size: 13px; }
+  .finder-hand { gap: 8px 2px; padding: 0 8px 8px; }
+  .finder-hand > .cta-quiet { padding-inline: 4px; }
+  .outline { padding: 10px; }
+  .shutter { width: 70px; height: 70px; }
+}

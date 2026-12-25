@@ -1,11 +1,9 @@
 import type { Inspection } from "../backends/types";
-import { Action, Upload } from "./controls";
+import { Action } from "./controls";
 import { sourceOf } from "./Papers";
 import { Proofs } from "./Picture";
 import { useSheet, useSheetState } from "./sheet";
-import { takesPart } from "./words";
 
-const EARLY = "Confirm both papers first. Then you can add a photo of the part itself. It is optional.";
 const READY = "Lay the tag flat beside the part. Hold the camera about 45 to 60 degrees above the table, and show all of the part.";
 
 /** How to take the photo: the tag beside the part, and the phone at an angle above them. */
@@ -30,27 +28,23 @@ function HowTo() {
   );
 }
 
+/** The part itself. Its photo is optional, and comes after both papers. */
 export function PartCard({ inspection: { part, stage } }: { inspection: Inspection }) {
   const sheet = useSheet();
   const { noPartPhotos } = useSheetState();
-  const isReady = takesPart(stage);
-  const hint = noPartPhotos || (isReady ? READY : stage === "closed" ? "" : EARLY);
   return (
-    <section className="panel part-card" aria-labelledby="part-title" data-done={part ? true : undefined}>
-      <div className="bar"><h2 id="part-title" tabIndex={-1}>Photo of the part</h2><span className="sub">{sourceOf(part, "Optional")}</span></div>
+    <section className="panel part-card" aria-labelledby="part-title">
+      <div className="bar"><h2 id="part-title">Photo of the part</h2><span className="sub">{sourceOf(part, "Optional")}</span></div>
       {part && <Proofs id="part-proofs" capture={part} />}
-      <div className="part-next">
-        {isReady && !noPartPhotos && <HowTo />}
-        <div>
-          {hint && <p id="part-hint" className="sub">{hint}</p>}
-          {!noPartPhotos && (
-            <div className="buttons" id="part-actions">
-              <Action id="part-fixture" disabled={!isReady} onPress={() => sheet.takeSample("part-fixture", "part")}>Use training photo</Action>
-              <Upload id="part-upload" kind="part" disabled={!isReady}>Upload part photo</Upload>
-            </div>
-          )}
+      {stage === "review_ready" && !noPartPhotos && (
+        <div className="part-next">
+          {!part && <HowTo />}
+          <div>
+            {!part && <p className="sub">{READY}</p>}
+            <Action id="scan-part" quiet onPress={() => sheet.photograph("part")}>{part ? "Scan the part again" : "Scan the part"}</Action>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

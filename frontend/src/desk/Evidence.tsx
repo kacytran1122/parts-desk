@@ -1,7 +1,5 @@
 import type { Capture, Inspection } from "../backends/types";
-import { Action } from "./controls";
 import { Picture } from "./Picture";
-import { useSheet } from "./sheet";
 
 const hashesOf = ({ original_sha256: original, crop_sha256: crop }: Capture) =>
   `Original SHA-256 ${original}${crop ? ` · crop ${crop}` : ""}`;
@@ -19,14 +17,13 @@ function ReadText({ attempt }: { attempt: Capture }) {
   );
 }
 
-/** What the issuer's section of the certificate shows, and what the inspector can do with it. */
+/** What the issuer's section of the certificate shows. */
 export function Evidence({ inspection }: { inspection: Inspection }) {
-  const sheet = useSheet();
   const { latest_certificate_attempt: attempt, issuer_draft: draft, rule } = inspection;
   return (
     <section className="panel evidence" aria-labelledby="evidence-title">
       <div className="bar"><h2 id="evidence-title">Issuer evidence</h2><span className="pill">{`${rule.id}@${rule.version}`}</span></div>
-      <p id="evidence-reason">{attempt?.reason ?? "Load a certificate photo to inspect its expected footer."}</p>
+      <p id="evidence-reason">{attempt?.reason ?? "No certificate was photographed."}</p>
       {attempt?.has_crop && (
         <figure id="crop-wrap">
           <div id="crop">
@@ -44,10 +41,6 @@ export function Evidence({ inspection }: { inspection: Inspection }) {
           <p className="sub">For inspector review. Nothing is sent automatically.</p>
         </details>
       )}
-      <div className="buttons">
-        <Action id="export" quiet onPress={sheet.exportReport}>Export evidence report</Action>
-        <Action id="close" quiet disabled={inspection.stage === "closed"} onPress={sheet.close}>Close inspection</Action>
-      </div>
       <div className="scope">
         <h3>FAA notice scope</h3>
         <p>{rule.scope}</p>

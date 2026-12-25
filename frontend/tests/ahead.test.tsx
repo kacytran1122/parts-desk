@@ -14,8 +14,8 @@ const opened = (page: string) => new DOMParser().parseFromString(page, "text/htm
 
 test.each([
   ["landing page", landing(FILES), <Landing key="landing" />, "Does the paper match the part?"],
-  ["worksheet of the app", desk(FILES, server), <Desk key="app" backend={server} />, "Check the tag, then the paper"],
-  ["worksheet of the public demo", desk(FILES, browser), <Desk key="public" backend={browser} />, "Check the tag, then the paper"],
+  ["worksheet of the app", desk(FILES, server), <Desk key="app" backend={server} />, "Inspection worksheet"],
+  ["worksheet of the public demo", desk(FILES, browser), <Desk key="public" backend={browser} />, "Inspection worksheet"],
 ])("React continues with the %s that it wrote ahead", async (_, written, page, title) => {
   const place = document.importNode(opened(written).querySelector("#root")!, true);
   document.body.append(place);
@@ -40,6 +40,10 @@ test.each([
   ]);
   const linked = (kind: string) => Array.from(page.head.querySelectorAll(`link[rel=${kind}]`), (link) => link.getAttribute("href"));
   expect([linked("stylesheet"), linked("modulepreload")]).toEqual([["/static/assets/page.css"], ["/static/assets/react.js"]]);
+});
+
+test("the worksheet shows its camera at once, before any script has run", () => {
+  expect(opened(desk(FILES)).querySelector("#camera:not([hidden]) h2")?.textContent).toBe("Scan the tag");
 });
 
 test("the public worksheet says at once where its cases are", () => {

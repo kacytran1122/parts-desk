@@ -19,6 +19,9 @@ html { scroll-behavior: smooth; }
 @keyframes show { from { opacity: 0; } }
 @keyframes look { 25%, 75% { opacity: 1; scale: 1; } }
 @keyframes turn { to { rotate: 1turn; } }
+@keyframes aim { from { opacity: 0; scale: 1.08; } }
+@keyframes flash { from { filter: brightness(2.6); } }
+@keyframes sweep { from { translate: 0 -52%; } to { translate: 0 50%; } }
 
 /* Answers to a hand */
 .cta, .cta-quiet, .theme-switch, .stepper li, input, select {
@@ -47,6 +50,16 @@ html { scroll-behavior: smooth; }
 /* A finger cannot point without pressing, so there the picture in the middle of the screen is the one in the viewfinder. */
 @media (hover: none) {
   .picture-frame::after { animation: look linear both; animation-timeline: view(); animation-range: cover 36% cover 64%; }
+}
+
+/* The camera: its frame closes in on the paper, and while the photo is read, a line of light runs over it. */
+.outline-corners { transform-box: fill-box; transform-origin: center; animation: aim 460ms var(--glide); }
+.shutter { transition: padding 90ms; }
+.finder-view img { animation: flash 320ms ease-out; }
+[data-look="reading"] .finder-view::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(transparent 38%, rgb(255 125 54 / 0.42) 49.6%, #ffd9c2 50%, transparent 50.3%);
+  animation: sweep 1300ms cubic-bezier(0.5, 0, 0.5, 1) infinite alternate;
 }
 
 /* The worksheet */

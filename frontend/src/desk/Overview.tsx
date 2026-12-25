@@ -1,5 +1,7 @@
 // Where the inspection is, what was found, and what happened so far.
 import type { Inspection } from "../backends/types";
+import { Action } from "./controls";
+import { useSheet } from "./sheet";
 import { label, STEP_OF_STAGE, tone } from "./words";
 
 const STEPS = ["Tag", "Certificate", "Review"];
@@ -7,8 +9,8 @@ const CHECKS = [
   ["identifier_agreement", "Part and serial"], ["issuer_template", "Issuer template"], ["faa_notice_scope", "FAA notice scope"],
 ] as const;
 
-export function Progress({ inspection }: { inspection: Inspection }) {
-  const current = STEP_OF_STAGE[inspection.stage];
+export function Progress({ inspection }: { inspection: Inspection | null }) {
+  const current = STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
   return (
     <ol className="stepper" id="steps" aria-label="Inspection progress">
       {STEPS.map((name, step) => (
@@ -18,8 +20,9 @@ export function Progress({ inspection }: { inspection: Inspection }) {
   );
 }
 
-/** The state of the case in one look. */
+/** The state of the case in one look, and what the inspector can do with it. */
 export function Summary({ inspection: { id, stage, findings, review_status: status } }: { inspection: Inspection }) {
+  const sheet = useSheet();
   const resultOf = (check: string) => findings.find((finding) => finding.check === check)?.result ?? "awaiting_evidence";
   return (
     <section className="summary" aria-labelledby="review">
@@ -36,6 +39,11 @@ export function Summary({ inspection: { id, stage, findings, review_status: stat
           </div>
         ))}
       </dl>
+      <div className="buttons">
+        <Action id="new" onPress={sheet.startOver}>New inspection</Action>
+        <Action id="export" quiet onPress={sheet.exportReport}>Export evidence report</Action>
+        <Action id="close" quiet disabled={stage === "closed"} onPress={sheet.close}>Close inspection</Action>
+      </div>
     </section>
   );
 }

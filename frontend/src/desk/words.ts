@@ -28,10 +28,7 @@ export const nameOf = (subject: string): string => SUBJECTS[subject] ?? subject;
 export const tone = (value: string): string =>
   WARN.has(value) ? "warn" : GOOD.has(value) ? "good" : NOTABLE.has(value) ? "info" : "wait";
 
-// What each stage is good for. The server decides what is allowed; this only guides the eye.
+/** The step that each stage belongs to. */
 export const STEP_OF_STAGE: Record<Stage, number> = {
   awaiting_tag: 0, confirming_tag: 0, awaiting_certificate: 1, confirming_certificate: 1, review_ready: 2, confirming_part: 2, closed: 3,
 };
-export const takesTag = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 0;
-export const takesCertificate = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 1 || stage === "review_ready";
-export const takesPart = (stage: Stage): boolean => STEP_OF_STAGE[stage] === 2;
