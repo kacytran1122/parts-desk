@@ -6,16 +6,19 @@ import { useSheet, useSheetState } from "./sheet";
 import { label, STEP_OF_STAGE, tone } from "./words";
 import { nextTask } from "./worksheet";
 
-const STEPS = ["Tag", "Certificate", "Review"];
 const CHECKS = [
   ["identifier_agreement", "Part and serial"], ["issuer_template", "Issuer template"], ["faa_notice_scope", "FAA notice scope"],
 ] as const;
 
 export function Progress({ inspection }: { inspection: Inspection | null }) {
-  const current = STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
+  const { noPartPhotos } = useSheetState();
+  const steps = [noPartPhotos ? "Tag" : "Part", "Certificate", "Review"];
+  // A photo of the part begins the inspection. After both papers, it belongs to the review.
+  const isFirstScan = inspection?.stage === "confirming_part" && !inspection.certificate;
+  const current = isFirstScan ? 0 : STEP_OF_STAGE[inspection?.stage ?? "awaiting_tag"];
   return (
     <ol className="stepper" id="steps" aria-label="Inspection progress">
-      {STEPS.map((name, step) => (
+      {steps.map((name, step) => (
         <li key={name} data-done={step < current || undefined} aria-current={step === current ? "step" : undefined}><b>{name}</b></li>
       ))}
     </ol>

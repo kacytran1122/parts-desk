@@ -37,11 +37,7 @@ export function PartStory() {
     <section className="wrap section part-story" id="the-part">
       <div className="part-intro">
         <h2>It looks at the part, too</h2>
-        <p>
-          Lay the tag beside it and take one more photo. This needs{" "}
-          <a href="https://github.com/kacytran1122/parts-desk#with-a-photo-of-the-part">your own server</a>. The public demo checks only
-          the papers.
-        </p>
+        <p>Lay its tag beside it. One photo shows both.</p>
       </div>
       <div className="picture-frame">
         <div className="frame-bar" aria-hidden="true"><span /><span /><span /></div>
@@ -54,7 +50,7 @@ export function PartStory() {
       <div className="part-notes">
         <ol className="legend">
           <li><h3>Rough size</h3><p>49 by 35 mm. Really 48 by 36.</p></li>
-          <li><h3>The tag</h3><p>Is it the one you confirmed?</p></li>
+          <li><h3>The tag</h3><p>Its numbers, from the QR code.</p></li>
           <li><h3>The data plate</h3><p>Up close, for you to read.</p></li>
         </ol>
         <p className="limit">It can't tell which part it sees. That's your job.</p>

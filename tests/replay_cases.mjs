@@ -5,8 +5,9 @@ const cases = await import(process.argv[2]);
 const captureId = (item, step) => (step.stale ? "not-the-active-one" : item.active);
 
 const actions = {
-  capture: (item, { kind, source, photo: { original, ...photo } }) => cases.record(item, { ...photo, kind, source }),
-  unreadable: (item, step) => cases.recordUnreadable(item, step.source, step.message),
+  capture: (item, { kind, source, answer, photo: { original, ...photo } }) =>
+    cases.record(item, { ...(answer ? cases.readingFrom(answer) : photo), kind, source }),
+  unreadable: (item, step) => cases.recordUnreadable(item, step.kind, step.source, step.message),
   confirm: (item, step) => cases.confirm(item, captureId(item, step), step.corrections),
   retake: (item, step) => cases.retake(item, captureId(item, step)),
   close: (item) => cases.close(item),

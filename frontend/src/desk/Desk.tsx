@@ -70,13 +70,19 @@ function Results({ inspection }: { inspection: Inspection }) {
   );
 }
 
+/** Before there are results: what was scanned so far. */
+function Scanned({ inspection }: { inspection: Inspection }) {
+  const { part, tag } = inspection;
+  return <>{tag && <TagCard tag={tag} />}{part && <PartCard inspection={inspection} />}</>;
+}
+
 function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
   const { hints = [], pending, stage, tag } = inspection;
   if (!(stage in STEP_OF_STAGE)) throw new Error("The answer was no inspection."); // the boundary around this says so
   return (
     <>
-      {pending && <Candidate key={pending.id} pending={pending} hints={hints} />}
-      {hasResults(inspection) ? <Results inspection={inspection} /> : tag && <TagCard tag={tag} />}
+      {pending && <Candidate key={pending.id} pending={pending} hints={hints} needsTag={!tag} />}
+      {hasResults(inspection) ? <Results inspection={inspection} /> : <Scanned inspection={inspection} />}
     </>
   );
 }

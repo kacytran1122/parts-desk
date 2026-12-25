@@ -4,7 +4,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as cases from "../src/backends/cases";
-import type { Backend, Inspection } from "../src/backends/types";
+import type { Backend, Inspection, Kind } from "../src/backends/types";
 import { Desk } from "../src/desk/Desk";
 import recorded from "./answers.json";
 
@@ -12,6 +12,7 @@ export const answers = recorded as Record<keyof typeof recorded, Inspection>;
 
 type Photo = Partial<cases.Reading>;
 const SAMPLES: Record<string, Photo> = {
+  part: { part: "1856M94P01", serial: "00482", reason: "The part looks like a cylinder." },
   tag: { part: "1856M94P01", serial: "00482", reason: "Training QR decoded." },
   clean: { part: "1856M94P01", serial: "00482", visibility: "section_present", reason: "Heading read." },
 };
@@ -19,6 +20,9 @@ const NOTHING_READ: cases.Reading = {
   part: null, serial: null, description: null, visibility: null, reason: "Read.", observations: [],
   original_sha256: "a", crop_sha256: null, crop: null,
 };
+
+/** The samples of the part and the tag are named after them. All others show certificates. */
+const kindOf = (sample: string): Kind => (sample === "part" || sample === "tag" ? sample : "certificate");
 
 /** A file to upload, and what is read from it. */
 export const photo = (reading: Photo = {}) =>
@@ -43,13 +47,13 @@ function rules() {
     item = next;
     return cases.view(item);
   };
-  const record = (kind: "tag" | "certificate", source: cases.Source, reading: Photo = {}) =>
+  const record = (kind: Kind, source: cases.Source, reading: Photo = {}) =>
     now(cases.record(item, { ...NOTHING_READ, ...reading, kind, source }));
   const backend: Backend = {
     needsToken: true, notice: "", memory: () => memory, signIn() {}, whyNoPartPhotos: async () => "Only the papers are checked here.",
     open: async () => now(cases.openCase()), load: async () => now(),
-    takeSample: async (_, name) => record(name === "tag" ? "tag" : "certificate", "training_fixture", SAMPLES[name]),
-    upload: async (_, kind, file) => record(kind === "tag" ? "tag" : "certificate", "inspector_upload", (file as ReturnType<typeof photo>).reading),
+    takeSample: async (_, name) => record(kindOf(name), "training_fixture", SAMPLES[name]),
+    upload: async (_, kind, file) => record(kind, "inspector_upload", (file as ReturnType<typeof photo>).reading),
     confirm: async (_, id, values) => now(cases.confirm(item, id, values)),
     retake: async (_, id) => now(cases.retake(item, id)), close: async () => now(cases.close(item)),
     crop: async () => new Blob([]), report: async () => new Blob([]),

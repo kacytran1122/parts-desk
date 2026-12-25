@@ -19,18 +19,32 @@ const SWITCH = "M4 8h3.2L9 5h6l1.8 3H20v11H4zM9 13a3 3 0 0 1 5.4-1.6M15 13.6a3 3
 const CORNER = 0.17; // of the paper's height
 const isProblem = (look: string): look is Problem => look in PROBLEMS;
 
-/** The shape of the paper over the camera's picture, with the squares that are printed on it. */
-function Outline({ size: [width, height], squares }: Shape) {
+/** The shape over the camera's picture: a paper with the squares printed on it, or the part and its tag. */
+function Outline({ size: [width, height], squares, ghosts = [] }: Shape) {
   const arm = height * CORNER;
   const [right, bottom] = [width - arm, height - arm];
   return (
     <svg className="outline" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <path className="outline-shade" fillRule="evenodd" d={`M-9000-9000h20000v20000h-20000zM0 0v${height}h${width}V0z`} />
       {squares.map(([x, y, edge]) => <rect key={`${x} ${y}`} x={x} y={y} width={edge} height={edge} rx="6" />)}
+      {ghosts.map(({ name, lines, at: [x, y] }) => (
+        <g key={name} className="outline-ghost"><path d={lines} /><text x={x} y={y}>{name}</text></g>
+      ))}
       <path className="outline-corners"
         d={`M0 ${arm}V0H${arm}M${right} 0H${width}V${arm}M${width} ${bottom}V${height}H${right}M${arm} ${height}H0V${bottom}`} />
     </svg>
   );
+}
+
+/** The way on without this photo: back to the results, or at the start, the tag without its part. */
+function OtherWay({ subject }: { subject: Kind }) {
+  const sheet = useSheet();
+  const { inspection, noPartPhotos } = useSheetState();
+  const button = (words: string, to: Kind | null) =>
+    <button type="button" className="cta-quiet finder-other" onClick={() => sheet.photograph(to)}>{words}</button>;
+  if (inspection?.stage === "review_ready") return button("Back to the results", null);
+  if (subject === "certificate" || noPartPhotos) return null;
+  return subject === "part" ? button("Scan only the tag", "tag") : button("Scan the part with its tag", "part");
 }
 
 function CameraChoice({ camera: { devices, deviceId, choose } }: { camera: Camera }) {
@@ -62,11 +76,11 @@ function Trouble({ problem, onRetry }: { problem: Problem; onRetry: () => void }
  */
 export function Finder({ subject }: { subject: Kind | null }) {
   const sheet = useSheet();
-  const { extra, isAboutPhoto, isReady, message, photo, working } = useSheetState();
+  const { isAboutPhoto, isReady, message, photo, working } = useSheetState();
   const heading = useRef<HTMLHeadingElement>(null);
   const camera = useCamera(isReady && subject !== null);
   const kind = subject ?? "tag";
-  const { title, hint, size, squares } = SCENES[kind];
+  const { title, hint, ...shape } = SCENES[kind];
   const photoBeingRead = photo?.captureId === null ? photo.address : null;
   const look = photoBeingRead ? "reading" : camera.state;
   const takePhoto = () => {
@@ -89,7 +103,7 @@ export function Finder({ subject }: { subject: Kind | null }) {
         {photoBeingRead && <img src={photoBeingRead} alt="" />}
       </div>
       <div className="finder-aim">
-        {look === "live" && <Outline size={size} squares={squares} />}
+        {look === "live" && <Outline {...shape} />}
         {look === "starting" && <p className="finder-wait"><b>Starting the camera…</b>Your browser may ask you to allow it.</p>}
         {look === "reading" && <p className="finder-wait"><b>Reading the photo…</b></p>}
         {isProblem(look) && <Trouble problem={look} onRetry={tryAgain} />}
@@ -101,7 +115,7 @@ export function Finder({ subject }: { subject: Kind | null }) {
             aria-disabled={look !== "live" || undefined} onClick={takePhoto} />
         )}
         <Samples kind={kind} />
-        {extra && <button type="button" className="cta-quiet finder-back" onClick={() => sheet.photograph(null)}>Back to the results</button>}
+        {subject && <OtherWay subject={subject} />}
       </div>
     </section>
   );

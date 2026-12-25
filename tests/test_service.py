@@ -114,7 +114,7 @@ def test_unreadable_tag_logs_event_and_raises(service, fixture_bytes):
     key = service.open_inspection(operator="demo").inspection.id
     with pytest.raises(CaptureError):
         service.capture(key, TAG, fixture_bytes("missing"), FIX)
-    assert service.snapshot(key).events[-1].type == "capture_unreadable"
+    assert service.snapshot(key).events[-1].type == "tag_unreadable"
 
 
 def test_out_of_order_capture_is_rejected_before_analysis(service, fixture_bytes):

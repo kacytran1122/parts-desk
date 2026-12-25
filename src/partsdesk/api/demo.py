@@ -19,11 +19,16 @@ from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from partsdesk.api.base import add_pages, new_app
+from partsdesk.agents.examiner import Examination, Examiner, PartPhotosUnavailable
+from partsdesk.agents.finding import AgentFinding
+from partsdesk.api.base import add_pages, configuration, new_app
 from partsdesk.api.deps import ANALYSIS_LIMIT, SlidingWindow, client_key
-from partsdesk.domain import Visibility
+from partsdesk.domain import CaptureKind, Visibility
+from partsdesk.geometry.base import PhotoFacts
+from partsdesk.inputs.training import read_training_photo
 from partsdesk.vision.certificate import CertificateReading, read_certificate
-from partsdesk.vision.images import MAX_BYTES, CaptureError
+from partsdesk.vision.images import MAX_BYTES, CaptureError, as_jpeg
+from partsdesk.vision.part_photo import PartReading
 from partsdesk.vision.qr import TagReading, read_tag
 
 UPLOAD_SECONDS = 120.0
@@ -109,18 +114,46 @@ def _certificate(reading: CertificateReading) -> dict:
             "footer": base64.b64encode(reading.crop_png).decode() if reading.crop_png else None}
 
 
+def _finding(item: AgentFinding) -> dict:
+    picture = as_jpeg(item.crop.png) if item.crop else None
+    return {"agent": item.agent, "subject": item.subject, "claim": item.claim, "value": item.value,
+            "confidence": item.confidence, "source": item.source, "text": item.text,
+            "crop": base64.b64encode(picture).decode() if picture else None,
+            "crop_sha256": hashlib.sha256(picture).hexdigest() if picture else None}
+
+
+def _part(seen: Examination) -> dict:
+    return {"part": seen.identifiers.part, "serial": seen.identifiers.serial, "reason": seen.reason,
+            "findings": [_finding(item) for item in seen.findings]}
+
+
 def create_demo(tag_reader: Callable[[bytes], TagReading] = read_tag,
-                certificate_reader: Callable[[bytes], CertificateReading] = read_certificate) -> FastAPI:
-    app, room, visitors = new_app({CaptureError: 422}), WaitingRoom(), SlidingWindow(VISITOR_LIMIT)
+                certificate_reader: Callable[[bytes], CertificateReading] = read_certificate,
+                part_reader: Callable[[bytes, PhotoFacts], PartReading] | None = None,
+                qr_width_mm: float | None = None) -> FastAPI:
+    app = new_app({CaptureError: 422, PartPhotosUnavailable: 503})
+    room, visitors = WaitingRoom(), SlidingWindow(VISITOR_LIMIT)
+    examiner, training = Examiner(tag_reader, certificate_reader, part_reader), read_training_photo("part.jpg")
     add_pages(app, "public")
+
+    def read_part(photo: bytes) -> dict:
+        """The training photo comes back from the browser like every other. Only its own camera and code are known."""
+        facts = training.facts if photo == training.data else PhotoFacts(qr_width_mm=qr_width_mm)
+        return _part(examiner.examine(CaptureKind.PART, photo, facts))
+
+    readers = {"tag": lambda photo: _tag(tag_reader(photo)), "part": read_part,
+               "certificate": lambda photo: _certificate(certificate_reader(photo))}
 
     def read(kind: str, photo: bytes) -> dict:
         """The names in the answer are those that frontend/src/backends/cases.ts expects."""
-        found = _tag(tag_reader(photo)) if kind == "tag" else _certificate(certificate_reader(photo))
-        return {**found, "digest": hashlib.sha256(photo).hexdigest()}
+        return {**readers[kind](photo), "digest": hashlib.sha256(photo).hexdigest()}
+
+    @app.get("/api/config")
+    async def config() -> dict:
+        return configuration(examiner.can_examine(CaptureKind.PART))
 
     @app.post("/api/analyze/{kind}")
-    async def analyze(kind: Literal["tag", "certificate"], request: Request) -> dict:
+    async def analyze(kind: Literal["part", "tag", "certificate"], request: Request) -> dict:
         visitor = visitor_key(request)
         if visitors.exceeded(visitor):
             raise HTTPException(429, "Those were many photos in a minute. Wait a moment, then try again.")

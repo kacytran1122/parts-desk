@@ -5,7 +5,14 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
+from bench_scene import training_scene
+from make_fixtures import NOTICE_PART, SERIAL
 
+from partsdesk.geometry.qr_scale_estimator import QrScaleEstimator
+from partsdesk.inputs.training import read_training_photo
+from partsdesk.vision.detector import PartDetector
+from partsdesk.vision.images import decode_image
+from partsdesk.vision.part_photo import PartPhotoReader
 from partsdesk.vision.prompts import PART_NAMES, PLATE_NAMES
 
 NAMES = (*PART_NAMES, *PLATE_NAMES)
@@ -62,3 +69,13 @@ class FakeSession:
         inside = np.zeros((INPUT_EDGE, INPUT_EDGE), np.float32)
         cv2.fillPoly(inside, [np.int32(np.rint(cv2.convexHull(np.float32(outline))))], 1)
         return (cv2.resize(inside, (MASK_EDGE, MASK_EDGE), interpolation=cv2.INTER_AREA) - 0.5) * 2 * SURE
+
+
+def training_part_reader() -> PartPhotoReader:
+    """Sees the bushing and the plate of the training photo, without the real part model."""
+    photo, tag = (decode_image(read_training_photo(name).data) for name in ("part.jpg", "tag.png"))
+    scene = training_scene(tag, NOTICE_PART, SERIAL)
+    _, plate = (np.pad(sheet.corners(), ((0, 0), (0, 1))) for sheet in scene.sheets)  # both lie on the table
+    session = FakeSession(seen("metal cylinder", scene.camera.project(scene.bushing.rims()), photo),
+                          seen("metal plate with text", scene.camera.project(plate), photo))
+    return PartPhotoReader(PartDetector(session), QrScaleEstimator())

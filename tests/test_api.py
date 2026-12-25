@@ -178,7 +178,7 @@ def test_index_has_security_headers(tmp_path: Path) -> None:
         assert page.headers["permissions-policy"].startswith("camera=(self), microphone=()"), "only our page may"
 
 
-@pytest.mark.parametrize(("path", "heading"), [("/", "Does the paper"), ("/desk", "Scan the tag")])
+@pytest.mark.parametrize(("path", "heading"), [("/", "Does the paper"), ("/desk", "Scan the part")])
 def test_landing_page_and_worksheet_open_without_a_token(tmp_path: Path, path: str, heading: str) -> None:
     client, _ = make_client(tmp_path)
     with client:

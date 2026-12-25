@@ -15,6 +15,7 @@ MAX_SIDE_RATIO = 10
 STRIP_ROWS = 512
 MAX_PASSES = 32  # over the whole picture; a progressive JPEG has about ten
 MAX_PARTS = 500  # a JPEG with a map of distances inside has up to 200
+JPEG_QUALITY = 88  # of 100
 
 # The byte after 0xFF names the next part of a JPEG. Zero and 0xD0 to 0xD7 belong to the pixels around them.
 _MARK = re.compile(rb"\xff+([^\x00\xff\xd0-\xd7])")
@@ -92,6 +93,12 @@ def decode_image(data: bytes) -> np.ndarray:
 def resized(image: np.ndarray, scale: float) -> np.ndarray:
     method = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
     return cv2.resize(image, None, fx=scale, fy=scale, interpolation=method)
+
+
+def as_jpeg(png: bytes) -> bytes:
+    """One of our own pictures for the way to a browser. It is about a tenth of the size, and looks the same."""
+    image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
 
 
 def encode_png(image: np.ndarray) -> bytes:

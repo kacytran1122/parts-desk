@@ -24,7 +24,7 @@ class Stage(StrEnum):
 class CaptureKind(StrEnum):
     TAG = "tag"
     CERTIFICATE = "certificate"
-    PART = "part"  # the part itself; optional, after both papers
+    PART = "part"  # the part itself; the first photo, if the server can check it
 
 
 class CaptureStatus(StrEnum):
@@ -115,6 +115,10 @@ class Capture:
     @property
     def effective(self) -> Identifiers:
         return self.confirmed if self.confirmed is not None else self.raw
+
+    def is_same_photo(self, other: Capture) -> bool:
+        """A photo of the part can also give the tag beside it. Then the two are not two sources."""
+        return self.original_sha256 == other.original_sha256
 
     @property
     def crop_refs(self) -> frozenset[str]:

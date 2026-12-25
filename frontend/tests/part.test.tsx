@@ -39,9 +39,9 @@ const pictureIn = (element: Element) => element.querySelector("img")!;
 const listed = (page: Page, title: string) =>
   [...within(page.card("Before you decide")).getByRole("heading", { name: title }).parentElement!.querySelectorAll("li")];
 
-test.each(["opened", "tag_confirmed"] as const)("the part comes after the papers: %s", async (step) => {
-  await openAt(step);
-  expect(screen.queryByRole("button", { name: "Scan the part" })).toBeNull();
+test("while the certificate is missing, nothing leads away from it", async () => {
+  await openAt("tag_confirmed");
+  expect(screen.queryAllByRole("button", { name: /^Scan/ })).toEqual([]);
 });
 
 test("with both papers confirmed, a card says how to photograph the part, and opens the camera for it", async () => {
@@ -49,7 +49,7 @@ test("with both papers confirmed, a card says how to photograph the part, and op
   expect(page.card(PART).textContent).toMatch(/Lay the tag flat beside the part/);
   expect(page.card(PART).querySelector("svg")).not.toBeNull();
   await page.press("Scan the part");
-  expect(page.card("Scan the part").textContent).toMatch(/Lay the tag flat beside it/);
+  expect(page.card("Scan the part").textContent).toMatch(/Lay its tag flat beside it/);
   expect(page.focus()).toBe("camera-title");
   await page.press("Back to the results");
   expect(screen.queryByRole("region", { name: "Scan the part" })).toBeNull();
@@ -79,8 +79,8 @@ test("a part photo stays on the page when the server has lost its part model, bu
 test("the inspector sees every picture of the part photo before confirming it", async () => {
   const page = await openAt("certificate_confirmed");
   await page.samplePart();
-  const [part, plate, tag, size] = texts(proofs(page, WAITING));
-  expect(part).toMatch(/metal cylinder.*The name is only a hint\..*YOLOE-26, score 60%/);
+  const [part, tag, size, plate] = texts(proofs(page, WAITING));
+  expect(part).toMatch(/looks like a cylinder.*The name is only a hint\..*YOLOE-26, score 60%/);
   expect(plate).toMatch(/Data plate.*Its text was not read\./);
   expect(tag).toMatch(/1856M94P01 \/ 00482/);
   expect(size).toMatch(/48 × 48 × 36 mm.*rough estimate.*QR code as a ruler/);
@@ -129,7 +129,7 @@ test("the judge's list shows both sides and marks only the digits that differ", 
 
 test("names are never compared letter by letter, even when they are equally long", async () => {
   const page = await openAt("part_confirmed");
-  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)Detectormetal cylinderBlock 7 was too short/);
+  expect(listed(page, "Still open")[0]!.textContent).toMatch(/CertificateBUSHING SHRD\(IGV\)DetectorcylinderBlock 7 was too short/);
   const judge = answers.part_confirmed.judge!;
   const [first] = judge.open_questions;
   const sides = first!.sides.map((side, place) => ({ ...side, value: place ? "WASHERS" : "BUSHING" }));

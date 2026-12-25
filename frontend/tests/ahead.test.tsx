@@ -43,7 +43,7 @@ test.each([
 });
 
 test("the worksheet shows its camera at once, before any script has run", () => {
-  expect(opened(desk(FILES)).querySelector("#camera:not([hidden]) h2")?.textContent).toBe("Scan the tag");
+  expect(opened(desk(FILES)).querySelector("#camera:not([hidden]) h2")?.textContent).toBe("Scan the part");
 });
 
 test("the public worksheet says at once where its cases are", () => {

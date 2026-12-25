@@ -195,8 +195,9 @@ def test_the_landing_page_tells_the_truth_about_its_training_photos(
     assert f"fixtures/{photo}.png" in landing("<main", "final-cta")
 
 
-def test_the_landing_page_says_that_the_public_demo_checks_no_parts() -> None:
-    assert "The public demo checks only the papers." in part_section()
+def test_the_landing_page_says_that_one_photo_is_enough_for_the_part_and_its_tag() -> None:
+    assert "Lay its tag beside it. One photo shows both." in part_section()
+    assert "only the papers" not in part_section(), "the public demo checks parts, too"
 
 
 def test_the_landing_page_shows_the_training_part_with_its_real_and_its_measured_size() -> None:

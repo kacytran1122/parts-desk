@@ -152,7 +152,7 @@ def _part_photo(tag: Capture, certificate: Capture, photo: Capture | None) -> tu
                        tuple(Side(who, value) for who, value in (("Certificate", described), ("Detector", name))
                              if value))]
     if Subject.OTHER_PARTS in found:
-        questions.append(Point(Subject.OTHER_PARTS, "The photo shows more than one part. Check that the clearest one "
+        questions.append(Point(Subject.OTHER_PARTS, "The photo shows more than one part. Check that the outlined one "
                                                     "is the right one."))
     if found[Subject.DATA_PLATE].value:
         questions.append(Point(Subject.DATA_PLATE, "A data plate was found but not read. Compare it with the papers."))
@@ -166,7 +166,7 @@ def _part_photo(tag: Capture, certificate: Capture, photo: Capture | None) -> tu
     if not tags.value:
         questions.append(Point(Subject.PART_TAG, "The part photo has no readable tag, so it does not show which part "
                                                  "this is."))
-    return _different(tag, photo, "tag in the part photo"), questions
+    return [] if tag.is_same_photo(photo) else _different(tag, photo, "tag in the part photo"), questions
 
 
 def judge(tag: Capture | None, certificate: Capture | None, rule: RuleRevision,

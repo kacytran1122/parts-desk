@@ -28,7 +28,7 @@ function HowTo() {
   );
 }
 
-/** The part itself. Its photo is optional, and comes after both papers. */
+/** What a photo of the part shows. After both papers, it can be taken once more, or for the first time. */
 export function PartCard({ inspection: { part, stage } }: { inspection: Inspection }) {
   const sheet = useSheet();
   const { noPartPhotos } = useSheetState();

@@ -17,7 +17,7 @@ from partsdesk.agents import part_agent
 from partsdesk.agents.finding import Agent, AgentFinding, Subject
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import CaptureError, encode_png
-from partsdesk.vision.part_photo import MAX_CROP_EDGE, PartPhotoReader, PartReading
+from partsdesk.vision.part_photo import LINE, MAX_CROP_EDGE, PartPhotoReader, PartReading, SizeCheck
 from partsdesk.vision.qr import MAX_CODES, TagReading, find_tags
 from partsdesk.vision.template import TAG_PAGE, TAG_QR
 
@@ -45,6 +45,7 @@ def damaged(serial: str = SERIAL) -> np.ndarray:
 SCENE = training_scene(picture(), PART, SERIAL)
 PHOTO = SCENE.draw()
 BUSHING = SCENE.camera.project(SCENE.bushing.rims())
+SOMETHING_ELSE = SCENE.camera.project(Bushing(-65, -62, 12, 8, 10).rims())  # smaller, and further from the tag
 TAG, PLATE = (SCENE.camera.project(np.column_stack([sheet.corners(), np.zeros(4)])) for sheet in SCENE.sheets)
 
 
@@ -155,6 +156,15 @@ def test_the_part_and_its_plate_are_cut_out_of_the_photo() -> None:
         assert width < crop.shape[1] < width + margin and height < crop.shape[0] < height + margin
 
 
+def test_a_line_shows_what_was_taken_for_the_part_and_the_plate_stays_as_it_was_photographed() -> None:
+    reading = read(seen("metal cylinder", BUSHING, PHOTO), seen("riveted metal plate", PLATE, PHOTO, 0.8))
+    of_the_part, of_the_plate = (cv2.inRange(pixels(item.crop_png), LINE[0], LINE[0])
+                                 for item in (reading.part, reading.plate))
+    (line,), _ = cv2.findContours(of_the_part, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    assert cv2.contourArea(line) == pytest.approx(cv2.contourArea(cv2.convexHull(np.float32(BUSHING))), rel=0.05)
+    assert not of_the_plate.any()
+
+
 @pytest.mark.parametrize("area", [(0, 0, *TAG_PAGE), (40, 180, 520, 440)], ids=["whole tag", "its text"])
 def test_the_paper_tag_is_never_taken_for_a_data_plate(area: tuple[int, int, int, int]) -> None:
     paper = seen("metal plate with text", on_the_photo(SCENE, area), PHOTO, 0.9)
@@ -183,9 +193,20 @@ def test_one_part_that_is_recognized_twice_counts_once() -> None:
     assert (reading.part.name, reading.other_parts) == ("metal ring", 0)
 
 
-def test_other_parts_in_the_photo_are_counted() -> None:
-    second = SCENE.camera.project(Bushing(-20, -60, 12, 8, 10).rims())
-    reading = read(seen("tube", second, PHOTO, 0.4), seen("metal cylinder", BUSHING, PHOTO, 0.6))
+def test_the_part_is_what_lies_beside_the_tag_and_not_what_the_model_likes_best() -> None:
+    reading = read(seen("tube", SOMETHING_ELSE, PHOTO, 0.9), seen("metal cylinder", BUSHING, PHOTO, 0.3))
+    assert (reading.part.name, reading.other_parts) == ("metal cylinder", 1)
+
+
+def test_a_part_with_the_tag_on_it_comes_before_one_beside_the_tag() -> None:
+    under_the_tag = on_the_photo(SCENE, (-100, -300, 1150, 1100))
+    reading = read(seen("tube", BUSHING, PHOTO, 0.9), seen("metal object", under_the_tag, PHOTO, 0.3))
+    assert (reading.part.name, reading.other_parts) == ("metal object", 1)
+
+
+def test_without_a_tag_the_part_is_the_largest_object() -> None:
+    photo = Scene(SCENE.camera, SCENE.bushing).draw()
+    reading = read(seen("tube", SOMETHING_ELSE, photo, 0.9), seen("metal cylinder", BUSHING, photo, 0.3), photo=photo)
     assert (reading.part.name, reading.other_parts) == ("metal cylinder", 1)
 
 
@@ -203,15 +224,27 @@ def by_subject(reading: PartReading) -> dict[Subject, AgentFinding]:
 def test_the_part_agent_reports_the_part_its_plate_and_the_tag_beside_it() -> None:
     found = by_subject(read(seen("metal cylinder", BUSHING, PHOTO, 0.6), seen("riveted metal plate", PLATE, PHOTO)))
     assert {subject: finding.value for subject, finding in found.items()} == {
-        Subject.PART: "metal cylinder", Subject.DATA_PLATE: "riveted metal plate",
+        Subject.PART: "cylinder", Subject.DATA_PLATE: "riveted metal plate",
         Subject.PART_TAG: "1856M94P01 / 00482"}
-    assert found[Subject.PART].claim == ("The clearest part in the photo looks like a metal cylinder. "
-                                         "The name is only a hint.")
+    assert found[Subject.PART].claim == "The part looks like a cylinder. The name is only a hint."
     assert found[Subject.PART].confidence == pytest.approx(0.6)
     assert found[Subject.PART_TAG].claim == "The tag in the photo reads part 1856M94P01, serial 00482."
     for finding in found.values():
         assert finding.agent is Agent.PART and finding.source in {"YOLOE-26", "OpenCV QR reader"}
         assert finding.crop.sha256 == hashlib.sha256(finding.crop.png).hexdigest()
+
+
+@pytest.mark.parametrize("word,name", [("3d model of a cylinder", "cylinder"), ("cup", "cup or sleeve"),
+                                       ("gray block", "block"), ("wrapped object", "wrapped part")])
+def test_the_inspector_reads_a_plain_name_and_not_the_words_the_model_was_asked_for(word: str, name: str) -> None:
+    part = by_subject(read(seen(word, BUSHING, PHOTO)))[Subject.PART]
+    assert (part.value, part.claim) == (name, f"The part looks like a {name}. The name is only a hint.")
+
+
+def test_the_inspector_sees_the_part_first_and_then_the_tag_whose_numbers_count() -> None:
+    reading = read(seen("metal cylinder", BUSHING, PHOTO, 0.6), seen("riveted metal plate", PLATE, PHOTO))
+    assert list(by_subject(replace(reading, other_parts=1, unread_codes=1, unread_png=b"", size=SizeCheck()))) == [
+        Subject.PART, Subject.OTHER_PARTS, Subject.PART_TAG, Subject.UNREAD_CODES, Subject.SIZE, Subject.DATA_PLATE]
 
 
 def test_the_crop_of_the_tag_is_straightened() -> None:
@@ -223,7 +256,7 @@ def test_the_crop_of_the_tag_is_straightened() -> None:
 def test_what_was_not_found_is_said_openly_and_without_a_crop() -> None:
     found = by_subject(read(photo=Scene(SCENE.camera, None).draw()))
     assert {subject: finding.claim for subject, finding in found.items()} == {
-        Subject.PART: "No part was found in the photo. The detector can miss small or wrapped parts.",
+        Subject.PART: "No part was found in the photo. The detector can miss small parts, so go closer.",
         Subject.DATA_PLATE: "No data plate was found. Many small parts have none.",
         Subject.PART_TAG: "No readable part tag is in the photo."}
     assert all(finding.value is None and finding.crop is None for finding in found.values())
@@ -233,9 +266,9 @@ def test_other_parts_are_reported_only_when_there_are_some() -> None:
     reading = read(seen("metal cylinder", BUSHING, PHOTO))
     assert Subject.OTHER_PARTS not in by_subject(reading)
     assert by_subject(replace(reading, other_parts=1))[Subject.OTHER_PARTS].claim == (
-        "1 more object looks like a part. Only the clearest one was checked.")
-    assert by_subject(replace(reading, other_parts=2))[Subject.OTHER_PARTS].claim == (
-        "2 more objects look like parts. Only the clearest one was checked.")
+        "1 more object looks like a part. Only the one nearest to the tag was checked.")
+    assert by_subject(replace(reading, other_parts=2, tags=()))[Subject.OTHER_PARTS].claim == (
+        "2 more objects look like parts. Only the largest one was checked.")
 
 
 def beside_the_right_tag(second: np.ndarray) -> np.ndarray:

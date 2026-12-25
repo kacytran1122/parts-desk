@@ -2,11 +2,15 @@
 //
 // They follow workflow.py, rules.py, service.py and report.py. tests/test_public_rules.py replays the
 // same inspections through both copies and fails when they disagree. Every function returns a new case.
-import type { Capture, Corrections, HistoryEvent, Inspection, Rule, Stage, Values } from "./types";
+import type { AgentFinding, Capture, Corrections, HistoryEvent, Inspection, Kind, Rule, Stage, Values } from "./types";
 
-export type PaperKind = "tag" | "certificate";
 export type Source = "training_fixture" | "inspector_upload";
 type Visibility = "section_present" | "section_missing" | "unresolved" | "retake";
+
+/** What was found in a photo of the part. `crop` is the picture of it, in base64. */
+interface StoredFinding extends Omit<AgentFinding, "has_crop"> {
+  crop: string | null;
+}
 
 /** What was read from one photo. `crop` is its evidence picture, in base64. */
 export interface Reading extends Values {
@@ -16,11 +20,13 @@ export interface Reading extends Values {
   original_sha256: string;
   crop_sha256: string | null;
   crop: string | null;
+  /** Only a photo of the part has some. */
+  findings?: StoredFinding[];
 }
 
 export interface StoredCapture extends Omit<Reading, keyof Values> {
   id: string;
-  kind: PaperKind;
+  kind: Kind;
   source: Source;
   status: "pending" | "confirmed" | "rejected" | "unusable";
   captured_at: number;
@@ -49,6 +55,7 @@ interface Analysis {
   reason?: string;
   observations?: { text: string; confidence: number }[];
   footer?: string | null;
+  findings?: (StoredFinding & { crop_sha256: string | null })[];
 }
 
 interface Finding {
@@ -75,17 +82,15 @@ export const RULE = {
 } as const satisfies Rule & Record<string, unknown>;
 const RULE_REF = `${RULE.id}@${RULE.version}`;
 
-const NEXT_STAGE: Record<string, Stage> = {
-  "awaiting_tag capture tag": "confirming_tag",
-  "confirming_tag capture tag": "confirming_tag",
-  "confirming_tag confirm tag": "awaiting_certificate",
-  "confirming_tag retake tag": "awaiting_tag",
-  "awaiting_certificate capture certificate": "confirming_certificate",
-  "confirming_certificate capture certificate": "confirming_certificate",
-  "review_ready capture certificate": "confirming_certificate",
-  "confirming_certificate confirm certificate": "review_ready",
-  "confirming_certificate retake certificate": "awaiting_certificate",
+const WAITS_IN: Record<Kind, Stage> = { tag: "confirming_tag", certificate: "confirming_certificate", part: "confirming_part" };
+/** The photos that each stage takes. The first one shows the part with its tag beside it, or the tag alone. */
+const TAKES: Record<Stage, readonly Kind[]> = {
+  awaiting_tag: ["part", "tag"], confirming_tag: ["tag"], awaiting_certificate: ["certificate"], confirming_certificate: ["certificate"],
+  review_ready: ["certificate", "part"], confirming_part: ["part"], closed: [],
 };
+// "Part confirmed" would read like an approval. The inspector confirms a photo, never the part.
+const CONFIRMED: Record<Kind, string> = { tag: "Tag", certificate: "Certificate", part: "Part photo" };
+const REJECTED: Record<Kind, string> = { tag: "Tag reading", certificate: "Certificate reading", part: "Part photo" };
 const TEMPLATE_RESULTS: Record<Visibility, string> = {
   section_present: "section_present", section_missing: "issuer_verification_needed",
   unresolved: "human_review", retake: "retake_requested",
@@ -103,8 +108,7 @@ const MAX_CAPTURES = 40;
 
 const seconds = () => Date.now() / 1000;
 const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
-const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-const latest = (item: StoredCase, kind: PaperKind, ...statuses: StoredCapture["status"][]) =>
+const latest = (item: StoredCase, kind: Kind, ...statuses: StoredCapture["status"][]) =>
   item.captures.findLast((capture) => capture.kind === kind && statuses.includes(capture.status)) ?? null;
 
 /** Add a history entry. Without a new stage it is only a note. */
@@ -118,6 +122,12 @@ function updateCapture(item: StoredCase, id: string, changes: Partial<StoredCapt
   return { ...item, captures: item.captures.map((capture) => (capture.id === id ? { ...capture, ...changes } : capture)) };
 }
 
+/** The reading stays in the record, but its pictures go. */
+function reject(item: StoredCase, id: string): StoredCase {
+  const findings = item.captures.find((capture) => capture.id === id)?.findings?.map((finding) => ({ ...finding, crop: null }));
+  return updateCapture(item, id, { status: "rejected", crop: null, ...(findings && { findings }) });
+}
+
 function activeCapture(item: StoredCase, captureId: string): StoredCapture {
   const found = item.captures.find((capture) => capture.id === captureId);
   if (!found || item.active !== captureId) {
@@ -126,10 +136,10 @@ function activeCapture(item: StoredCase, captureId: string): StoredCapture {
   return found;
 }
 
-function nextStage(item: StoredCase, action: string, kind: PaperKind): Stage {
-  const stage = NEXT_STAGE[`${item.stage} ${action} ${kind}`];
-  if (!stage) throw new Error(`A ${kind} capture is not expected while the inspection is ${item.stage}.`);
-  return stage;
+/** Where the inspection goes on once nothing waits: at the paper that is still missing. */
+function missingPaper(item: StoredCase): Stage {
+  if (!latest(item, "tag", "confirmed")) return "awaiting_tag";
+  return latest(item, "certificate", "confirmed") ? "review_ready" : "awaiting_certificate";
 }
 
 export function openCase(): StoredCase {
@@ -141,25 +151,29 @@ export function openCase(): StoredCase {
 }
 
 /** Refuse a photo the current stage cannot use. Call it before the slow analysis too. */
-export function requireCapture(item: StoredCase, kind: PaperKind): Stage {
-  const stage = nextStage(item, "capture", kind);
+export function requireCapture(item: StoredCase, kind: Kind): Stage {
+  if (!TAKES[item.stage].includes(kind)) throw new Error(`A ${kind} capture is not expected while the inspection is ${item.stage}.`);
   if (item.captures.length >= MAX_CAPTURES) {
     throw new Error(`This inspection already holds ${MAX_CAPTURES} photos. Start a new inspection.`);
   }
-  return stage;
+  return WAITS_IN[kind];
 }
 
 /** Turn the answer of /api/analyze into a reading for `record`. */
-export function readingFrom({ part, serial, description, status = "", reason, observations = [], digest, footer }: Analysis): Reading {
+export function readingFrom({
+  part, serial, description, status = "", reason, observations = [], digest, footer, findings,
+}: Analysis): Reading {
+  const partItself = findings?.find(({ subject }) => subject === "part");
   return {
     part, serial, description: description ?? null, visibility: VISIBILITY[status] ?? null,
     reason: reason ?? "Training QR decoded.",
     observations: observations.filter((line) => line.confidence >= MIN_CONFIDENCE).map((line) => line.text),
-    original_sha256: digest, crop: footer ?? null, crop_sha256: null,
+    original_sha256: digest, crop: footer ?? partItself?.crop ?? null, crop_sha256: partItself?.crop_sha256 ?? null,
+    ...(findings && { findings }),
   };
 }
 
-export function record(item: StoredCase, photo: Reading & { kind: PaperKind; source: Source }): StoredCase {
+export function record(item: StoredCase, photo: Reading & { kind: Kind; source: Source }): StoredCase {
   const { part, serial, description, ...rest } = photo;
   const stage = requireCapture(item, photo.kind);
   const usable = photo.visibility !== "retake";
@@ -172,16 +186,15 @@ export function record(item: StoredCase, photo: Reading & { kind: PaperKind; sou
     return addEvent({ ...item, captures: [...item.captures, capture] }, "capture_unusable", `${label}: ${photo.reason}`);
   }
   const ready = item.active
-    ? addEvent(updateCapture(item, item.active, { status: "rejected", crop: null }), "capture_superseded",
-      "A newer capture replaced the unconfirmed candidate.")
+    ? addEvent(reject(item, item.active), "capture_superseded", "A newer capture replaced the unconfirmed candidate.")
     : item;
   const detail = photo.kind === "tag" ? `tag reads part ${part}, serial ${serial}.` : photo.reason;
   return addEvent({ ...ready, active: capture.id, captures: [...ready.captures, capture] }, "capture_recorded",
     `${label}: ${detail} Awaiting confirmation.`, stage);
 }
 
-export function recordUnreadable(item: StoredCase, source: Source, message: string): StoredCase {
-  return addEvent(item, "capture_unreadable", `${SOURCES[source]}: ${message}`);
+export function recordUnreadable(item: StoredCase, kind: Kind, source: Source, message: string): StoredCase {
+  return addEvent(item, `${kind}_unreadable`, `${SOURCES[source]}: ${message}`);
 }
 
 function corrected(name: "part" | "serial", value: string | null | undefined, read: string | null): string | null {
@@ -191,22 +204,33 @@ function corrected(name: "part" | "serial", value: string | null | undefined, re
   return cleaned;
 }
 
+/** A confirmed photo of the part, and the tag in it as a reading of its own. Corrections are about the tag. */
+function withItsTag(photo: StoredCapture): StoredCapture[] {
+  const tag = { ...photo, id: newId(), kind: "tag" as const, reason: "Read from the photo of the part.", crop: null, crop_sha256: null, findings: [] };
+  return [{ ...photo, confirmed: photo.raw }, tag];
+}
+
 export function confirm(item: StoredCase, captureId: string, corrections: Corrections = {}): StoredCase {
-  const { kind, raw } = activeCapture(item, captureId);
+  const waiting = activeCapture(item, captureId);
+  const { kind, raw } = waiting;
+  const givesTag = kind === "part" && Boolean(raw.part && raw.serial) && !latest(item, "tag", "confirmed");
+  if (kind === "part" && !givesTag && (corrections.part || corrections.serial)) {
+    throw new Error("There is nothing to correct in a part photo. Confirm it or retake it.");
+  }
   const confirmed = { ...raw, part: corrected("part", corrections.part, raw.part), serial: corrected("serial", corrections.serial, raw.serial) };
+  const photo: StoredCapture = { ...waiting, status: "confirmed", confirmed, confirmed_at: seconds() };
+  const captures = item.captures.flatMap((capture) => (capture !== waiting ? capture : givesTag ? withItsTag(photo) : photo));
   const changed = changedFields(raw, confirmed);
-  const detail = `${capitalized(kind)} confirmed by the inspector.${changed.length ? ` Corrected: ${changed.join(", ")}.` : ""}`;
-  const updated = updateCapture(item, captureId, { status: "confirmed", confirmed, confirmed_at: seconds() });
-  return addEvent({ ...updated, active: null }, "capture_confirmed", detail, nextStage(item, "confirm", kind));
+  const detail = `${CONFIRMED[kind]} confirmed by the inspector${givesTag ? ", with the tag beside the part" : ""}.`
+    + (changed.length ? ` Corrected: ${changed.join(", ")}.` : "");
+  const updated = { ...item, captures, active: null };
+  return addEvent(updated, "capture_confirmed", detail, missingPaper(updated));
 }
 
 export function retake(item: StoredCase, captureId: string): StoredCase {
   const { kind } = activeCapture(item, captureId);
-  // When a replacement is rejected, the certificate that was already confirmed stands.
-  const stands = kind === "certificate" && latest(item, "certificate", "confirmed");
-  const stage = stands ? "review_ready" : nextStage(item, "retake", kind);
-  const updated = updateCapture(item, captureId, { status: "rejected", crop: null });
-  return addEvent({ ...updated, active: null }, "capture_retaken", `${capitalized(kind)} reading rejected. Retake requested.`, stage);
+  const updated = { ...reject(item, captureId), active: null };
+  return addEvent(updated, "capture_retaken", `${REJECTED[kind]} rejected. Retake requested.`, missingPaper(updated));
 }
 
 export function close(item: StoredCase): StoredCase {
@@ -275,8 +299,11 @@ function issuerDraft(certificate: StoredCapture | null): string | null {
 
 function captureView(capture: StoredCapture | null | undefined): (Capture & { corrected_fields: string[] }) | null {
   if (!capture) return null;
-  const { crop, ...shown } = capture;
-  return { ...shown, corrected_fields: shown.confirmed ? changedFields(shown.raw, shown.confirmed) : [], has_crop: Boolean(crop) };
+  const { crop, findings = [], ...shown } = capture;
+  return {
+    ...shown, corrected_fields: shown.confirmed ? changedFields(shown.raw, shown.confirmed) : [], has_crop: Boolean(crop),
+    agent_findings: findings.map(({ crop: picture, ...finding }) => ({ ...finding, has_crop: Boolean(picture) })),
+  };
 }
 
 /** Everything the worksheet and the exported report show, in the same shape as the server's answer. */
@@ -289,7 +316,8 @@ export function view(item: StoredCase): Inspection {
     id: item.id, mode: "drill", stage: item.stage, created_at: item.created_at, updated_at: item.updated_at,
     review_status: reviewStatus(...findings),
     pending: captureView(item.captures.find((capture) => capture.id === item.active)),
-    tag: captureView(tag), certificate: captureView(certificate), latest_certificate_attempt: captureView(attempt),
+    tag: captureView(tag), certificate: captureView(certificate), part: captureView(latest(item, "part", "confirmed")),
+    latest_certificate_attempt: captureView(attempt),
     findings: [...findings], rule: RULE, issuer_draft: issuerDraft(certificate),
     human_determination: "An inspector determines installation eligibility. This report approves nothing.",
     last_seq: item.events.length, events: item.events,

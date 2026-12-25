@@ -4,7 +4,7 @@ from __future__ import annotations
 from itertools import product
 
 import pytest
-from evidence import INSTRUCTION, PART, SERIAL, certificate, part_photo, tag
+from evidence import INSTRUCTION, PART, SERIAL, certificate, part_photo, tag, tag_in
 
 from partsdesk.agents.finding import Subject
 from partsdesk.agents.judge import Decision, Judgement, Side, judge
@@ -97,6 +97,13 @@ def test_the_wrong_tag_beside_the_part_is_a_disagreement() -> None:
     (point,) = judge(tag(), certificate(), RULE, wrong).disagreements
     assert point.subject is Subject.SERIAL_NUMBER
     assert point.sides == (Side("Part tag", SERIAL), Side("Tag in the part photo", "00428"))
+
+
+def test_a_tag_that_was_read_from_the_part_photo_is_no_second_source_that_agrees_or_differs() -> None:
+    photo = part_photo()
+    assert judge(tag_in(photo), certificate(), RULE, photo).disagreements == ()
+    (point,) = judge(tag_in(photo, serial="00428"), certificate(serial="00428"), RULE, photo).disagreements
+    assert point.statement == "The inspector corrected the serial number that was read from the part tag."
 
 
 def test_two_different_tags_beside_the_part_are_a_disagreement() -> None:

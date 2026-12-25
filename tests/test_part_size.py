@@ -105,7 +105,7 @@ def test_nothing_is_measured_without_a_part() -> None:
     assert size_finding(estimator) is None and estimator.views == []
 
 
-def test_the_estimator_gets_the_clearest_part_the_tag_and_the_facts() -> None:
+def test_the_estimator_gets_the_part_the_tag_and_the_facts() -> None:
     estimator = Prepared(estimate(Shape.BOX, 20))
     size_finding(estimator, BUSHING)
     (view,) = estimator.views

@@ -5,28 +5,30 @@ from partsdesk.agents.finding import Agent, AgentFinding, EvidenceCrop, Subject
 from partsdesk.geometry.base import Shape, SizeEstimate
 from partsdesk.vision.detector import MODEL_NAME
 from partsdesk.vision.part_photo import PartReading, SeenObject, SizeCheck
+from partsdesk.vision.prompts import PART_NAMES
 
 QR_READER, SIZE_ESTIMATE = "OpenCV QR reader", "Size estimate"
 ROUGH = "This is a rough estimate, not a measurement."
 
 
-def _seen(subject: Subject, item: SeenObject, claim: str) -> AgentFinding:
-    return AgentFinding(Agent.PART, subject, claim, MODEL_NAME, item.name, item.score, EvidenceCrop.of(item.crop_png))
+def _seen(subject: Subject, item: SeenObject, name: str, claim: str) -> AgentFinding:
+    return AgentFinding(Agent.PART, subject, claim, MODEL_NAME, name, item.score, EvidenceCrop.of(item.crop_png))
 
 
 def _part(item: SeenObject | None) -> AgentFinding:
     if item is None:
-        return AgentFinding(Agent.PART, Subject.PART, "No part was found in the photo. The detector can miss small or "
-                                                      "wrapped parts.", MODEL_NAME)
-    return _seen(Subject.PART, item, f"The clearest part in the photo looks like a {item.name}. "
-                                     "The name is only a hint.")
+        return AgentFinding(Agent.PART, Subject.PART, "No part was found in the photo. The detector can miss small "
+                                                      "parts, so go closer.", MODEL_NAME)
+    name = PART_NAMES[item.name]
+    return _seen(Subject.PART, item, name, f"The part looks like a {name}. The name is only a hint.")
 
 
-def _other_parts(number: int) -> tuple[AgentFinding, ...]:
+def _other_parts(number: int, beside_a_tag: bool) -> tuple[AgentFinding, ...]:
     if not number:
         return ()
     objects = "1 more object looks like a part" if number == 1 else f"{number} more objects look like parts"
-    return (AgentFinding(Agent.PART, Subject.OTHER_PARTS, f"{objects}. Only the clearest one was checked.", MODEL_NAME,
+    checked = "one nearest to the tag" if beside_a_tag else "largest one"
+    return (AgentFinding(Agent.PART, Subject.OTHER_PARTS, f"{objects}. Only the {checked} was checked.", MODEL_NAME,
                          str(number)),)
 
 
@@ -35,7 +37,7 @@ def _data_plate(item: SeenObject | None, every_tag_was_read: bool) -> AgentFindi
         return AgentFinding(Agent.PART, Subject.DATA_PLATE, "No data plate was found. Many small parts have none.",
                             MODEL_NAME)
     doubt = "" if every_tag_was_read else " It may be a paper tag, because not every tag was read."
-    return _seen(Subject.DATA_PLATE, item,
+    return _seen(Subject.DATA_PLATE, item, item.name,
                  f"Something that looks like a data plate was found. Its text was not read.{doubt}")
 
 
@@ -87,7 +89,7 @@ def _size(check: SizeCheck | None) -> tuple[AgentFinding, ...]:
 
 
 def report(reading: PartReading) -> tuple[AgentFinding, ...]:
-    """Always the part, its plate and the tag, also when they were not found."""
+    """Always the part, the tag and the plate, also when they were not found. The inspector sees them in this order."""
     every_tag_was_read = bool(reading.tags) and not reading.unread_codes
-    return (_part(reading.part), *_other_parts(reading.other_parts), _data_plate(reading.plate, every_tag_was_read),
-            _tag(reading), *_unread_codes(reading), *_size(reading.size))
+    return (_part(reading.part), *_other_parts(reading.other_parts, bool(reading.tags)), _tag(reading),
+            *_unread_codes(reading), *_size(reading.size), _data_plate(reading.plate, every_tag_was_read))
