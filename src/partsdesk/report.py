@@ -6,8 +6,11 @@ from typing import Any
 
 from partsdesk.agents.finding import AgentFinding
 from partsdesk.agents.judge import Judgement, Point
-from partsdesk.domain import (Capture, CaptureKind, CaptureStatus, Event, Finding, Inspection, ReviewStatus,
-                              RuleRevision)
+from partsdesk.agents.planner import Plan
+from partsdesk.agents.reflection import Hint
+from partsdesk.domain import (Capture, CaptureKind, CaptureStatus, Earlier, Event, Finding, Inspection,
+                              ReviewStatus, RuleRevision)
+from partsdesk.memory.library import find
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,9 @@ class Snapshot:
     review_status: ReviewStatus
     issuer_draft: str | None
     judgement: Judgement | None
+    seen_before: tuple[Earlier, ...] = ()
+    hints: tuple[Hint, ...] = ()
+    plan: Plan | None = None
 
     def confirmed(self, kind: CaptureKind) -> Capture | None:
         matches = [c for c in self.captures if c.kind is kind and c.status is CaptureStatus.CONFIRMED]
@@ -40,15 +46,30 @@ def agent_finding_json(item: AgentFinding) -> dict[str, Any]:
             "crop_sha256": item.crop.sha256 if item.crop else None}
 
 
+def reference_json(sentence: str) -> dict[str, str] | None:
+    """What an official source says about this. The sentence is always one of ours, never text from a photo."""
+    passage = find(sentence)
+    return passage and {"title": passage.title, "text": passage.text, "source": passage.source, "url": passage.url}
+
+
 def judgement_json(item: Judgement | None) -> dict[str, Any] | None:
     def points(values: tuple[Point, ...]) -> list[dict[str, Any]]:
         return [{"subject": point.subject, "statement": point.statement,
-                 "sides": [{"who": side.who, "value": side.value} for side in point.sides]} for point in values]
+                 "sides": [{"who": side.who, "value": side.value} for side in point.sides],
+                 "reference": reference_json(point.statement)} for point in values]
 
     if item is None:
         return None
     return {"decision": item.decision, "summary": item.summary, "disagreements": points(item.disagreements),
             "open_questions": points(item.open_questions)}
+
+
+def plan_json(item: Plan | None) -> dict[str, Any] | None:
+    if item is None:
+        return None
+    return {"goal": item.goal, "advice": item.advice, "tasks": [
+        {"name": task.name, "title": task.title, "reason": task.reason, "who": task.who, "status": task.status,
+         "photo": task.photo, "reference": reference_json(f"{task.title}. {task.reason}")} for task in item.tasks]}
 
 
 def capture_json(item: Capture | None) -> dict[str, Any] | None:
@@ -87,6 +108,10 @@ def to_json(snapshot: Snapshot) -> dict[str, Any]:
         "latest_certificate_attempt": capture_json(snapshot.latest_attempt(CaptureKind.CERTIFICATE)),
         "findings": [finding_json(finding) for finding in snapshot.findings],
         "judge": judgement_json(snapshot.judgement),
+        "seen_before": [{"id": before.inspection_id, "opened_at": before.opened_at, "review_status": before.review}
+                        for before in snapshot.seen_before],
+        "plan": plan_json(snapshot.plan),
+        "hints": [{"subject": hint.subject, "text": hint.text} for hint in snapshot.hints],
         "rule": {"id": rule.id, "version": rule.version, "notice_id": rule.notice_id,
                  "source_url": rule.source_url, "scope": rule.scope, "predicates": dict(rule.predicates)},
         "issuer_draft": snapshot.issuer_draft,

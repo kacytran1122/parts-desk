@@ -119,6 +119,20 @@ def test_an_unreadable_part_photo_is_noted_and_refused(desk) -> None:
     assert service.snapshot(key).events[-1].type == "capture_unreadable"
 
 
+def test_photos_that_fail_change_the_plan_only_for_what_they_show(desk, fixture_bytes) -> None:
+    service, key = desk(BUSHING)
+    for _ in range(2):
+        after = service.capture(key, CERT, fixture_bytes("cropped"), FIX)
+    assert (after.plan.next.name, after.plan.advice) == ("part", None)
+    plans = []
+    for _ in range(3):
+        waiting = service.capture(key, PART, encode_png(PHOTO), UPLOAD)
+        assert waiting.plan.next.title == "Check the part photo"
+        plans.append(service.retake(key, waiting.inspection.active_capture_id).plan)
+    assert [(plan.next.name, plan.advice is None) for plan in plans] == [
+        ("part", True), ("part", False), ("issuer", True)]
+
+
 def test_a_server_without_the_part_model_says_so_and_records_nothing(service, fixture_bytes) -> None:
     key = service.open_inspection("inspector").inspection.id
     for kind, name in ((TAG, "tag"), (CERT, "missing")):

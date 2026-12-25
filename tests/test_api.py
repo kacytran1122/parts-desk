@@ -213,6 +213,8 @@ def test_agent_findings_and_the_judge_are_in_the_worksheet_and_the_report(tmp_pa
         post(client, f"{capture}/confirm")
         report = client.get(f"/api/inspections/{key}/report", headers=AUTH).json()
         assert report["judge"]["decision"] == "human_review" and "inspector" in report["judge"]["summary"]
-        assert report["judge"]["disagreements"][0] == {
+        point = report["judge"]["disagreements"][0]
+        assert point.pop("reference")["source"] == "14 CFR 45.15(c)"
+        assert point == {
             "subject": "serial_number", "statement": "The part tag and the certificate give different serial numbers.",
             "sides": [{"who": "Part tag", "value": "00482"}, {"who": "Certificate", "value": "00428"}]}

@@ -119,7 +119,7 @@ flowchart LR
 | [vision/](src/partsdesk/vision/) | Reads QR codes, text (RapidOCR) and the issuer's footer. Finds parts and data plates (YOLOE-26). |
 | [geometry/](src/partsdesk/geometry/) | Estimates a rough size. One interface, two methods. |
 | [agents/](src/partsdesk/agents/) | Turn what was seen into findings, and compare them. |
-| [memory/](src/partsdesk/memory/) | Finds earlier inspections of the same part, and learns from corrections. |
+| [memory/](src/partsdesk/memory/) | Finds earlier inspections of the same part, learns from corrections, and holds a small library of official texts. |
 | [storage/](src/partsdesk/storage/) | Keeps inspections and photos, in SQLite and private files or in Postgres. |
 | [api/](src/partsdesk/api/) | The web API: sign-in, limits, routes. [demo.py](src/partsdesk/api/demo.py) is the public demo, without a sign-in. |
 | [static/fixtures/](src/partsdesk/static/fixtures/) | The training photos. |

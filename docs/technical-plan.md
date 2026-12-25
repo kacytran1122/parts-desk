@@ -48,7 +48,7 @@ An inspection can be closed from every stage. [workflow.py](../src/partsdesk/wor
 | [vision/](../src/partsdesk/vision/) | Decodes the photo and reads it: QR codes with OpenCV, text with RapidOCR, objects with YOLOE-26 through ONNX Runtime. |
 | [geometry/](../src/partsdesk/geometry/) | Works out a rough size. |
 | [agents/](../src/partsdesk/agents/) | Turns readings into findings, and compares them. |
-| [memory/](../src/partsdesk/memory/) | Finds earlier inspections of the same part, and learns from corrections. |
+| [memory/](../src/partsdesk/memory/) | Finds earlier inspections of the same part, learns from corrections, and holds a small library of official texts. |
 | [storage/](../src/partsdesk/storage/) | Keeps records and photos. |
 | [api/](../src/partsdesk/api/) | Signs the inspector in and turns requests into commands. Also holds the public demo. |
 
