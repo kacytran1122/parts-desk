@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import re
+import warnings
 
 import cv2
 import numpy as np
@@ -11,6 +13,16 @@ MAX_BYTES = 12 * 1024 * 1024
 MAX_PIXELS = 25_000_000  # newer phones take 24.5 megapixels
 MAX_SIDE_RATIO = 10
 STRIP_ROWS = 512
+MAX_PASSES = 32  # over the whole picture; a progressive JPEG has about ten
+MAX_PARTS = 500  # a JPEG with a map of distances inside has up to 200
+
+# The byte after 0xFF names the next part of a JPEG. Zero and 0xD0 to 0xD7 belong to the pixels around them.
+_MARK = re.compile(rb"\xff+([^\x00\xff\xd0-\xd7])")
+_PASS, _END = 0xDA, 0xD9
+_WITHOUT_LENGTH = frozenset({0x01, 0xC8, 0xD8, _END, *range(0xF0, 0xFE)})
+
+# Pillow's warnings quote the photo. A visitor could fill the log of a public server with them.
+warnings.filterwarnings("ignore", module="PIL")
 
 
 class CaptureError(ValueError):
@@ -25,9 +37,26 @@ def image_type(data: bytes) -> str:
     raise CaptureError("Use a JPEG or PNG image.")
 
 
+def _check_parts(jpeg: bytes) -> None:
+    """Runs before the decoders. 42 bytes can ask for another pass over the whole picture, which takes 10 ms.
+
+    Pillow reads the parts up to the first pass, and libjpeg those up to the end mark. A phone may add a video there.
+    """
+    at, parts, passes = 2, 0, 0
+    while found := _MARK.search(jpeg, at):
+        mark, at = found[1][0], found.end()
+        if mark == _END and passes:
+            return
+        if mark not in _WITHOUT_LENGTH:
+            at += max(int.from_bytes(jpeg[at:at + 2], "big"), 2)
+        parts, passes = parts + 1, passes + (mark == _PASS)
+        if parts > MAX_PARTS or passes > MAX_PASSES:
+            raise CaptureError("This JPEG is stored in an unusual way. Take a new photo, or save it as a PNG.")
+
+
 def _check_size(photo: Image.Image) -> None:
     """Runs before any pixels are loaded. Rows cost memory too: a strip one pixel wide can need over 1 GB."""
-    if photo.format not in {"JPEG", "PNG"} or photo.width * photo.height > MAX_PIXELS:
+    if photo.width * photo.height > MAX_PIXELS:
         raise CaptureError("Use a JPEG or PNG under 25 megapixels.")
     if max(photo.size) > MAX_SIDE_RATIO * min(photo.size):
         raise CaptureError("This is a long strip. Use a normal photo.")
@@ -46,9 +75,11 @@ def decode_image(data: bytes) -> np.ndarray:
     """The photo the right way up, as OpenCV expects it."""
     if not data or len(data) > MAX_BYTES:
         raise CaptureError("Use a JPEG or PNG under 12 MB.")
-    image_type(data)
+    if image_type(data) == "jpeg":
+        _check_parts(data)
     try:
-        with Image.open(io.BytesIO(data)) as source:
+        # A phone photo with a second picture inside, which Pillow calls MPO, is opened as a JPEG too.
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG")) as source:
             _check_size(source)
             ImageOps.exif_transpose(source, in_place=True)
             return _pixels(source if source.mode == "RGB" else source.convert("RGB"))

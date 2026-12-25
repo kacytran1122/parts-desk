@@ -35,6 +35,18 @@ def test_every_problem_is_reported_at_once() -> None:
     assert len(settings.problems()) == 2
 
 
+@pytest.mark.parametrize(("text", "on"), [("", False), ("0", False), ("1", True), (" 1 ", True)])
+def test_the_public_demo_is_off_until_it_is_switched_on(text: str, on: bool) -> None:
+    settings = Settings.from_env({"PARTS_DESK_PUBLIC_DEMO": text})
+    assert settings.public_demo is on and settings.problems() == ()
+
+
+@pytest.mark.parametrize("text", ["yes", "true", "on", "2"])
+def test_another_word_for_the_public_demo_is_reported(text: str) -> None:
+    assert Settings.from_env({"PARTS_DESK_PUBLIC_DEMO": text}).problems() == (
+        "PARTS_DESK_PUBLIC_DEMO must be 1, or empty.",)
+
+
 def test_the_width_of_printed_codes_is_a_number_of_millimetres() -> None:
     assert Settings.from_env({}).qr_width_mm is None
     known = Settings.from_env({"PARTS_DESK_QR_WIDTH_MM": " 35.5 "})

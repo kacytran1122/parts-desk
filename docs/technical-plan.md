@@ -47,7 +47,7 @@ An inspection can be closed from every stage. [workflow.py](../src/partsdesk/wor
 | [geometry/](../src/partsdesk/geometry/) | Works out a rough size. |
 | [agents/](../src/partsdesk/agents/) | Turns readings into findings, and compares them. |
 | [storage/](../src/partsdesk/storage/) | Keeps records and photos. |
-| [api/](../src/partsdesk/api/) | Signs the inspector in and turns requests into commands. |
+| [api/](../src/partsdesk/api/) | Signs the inspector in and turns requests into commands. Also holds the public demo. |
 
 [examiner.py](../src/partsdesk/agents/examiner.py) hands each photo to the agents that can read it:
 
@@ -128,6 +128,8 @@ Two versions of the same storage exist. `PARTS_DESK_DATABASE_URL` decides which 
 | Somebody without the token | The token is checked before the body of a request is read, in constant time. Failed sign-ins are limited. |
 | A server without a token on the internet | It only answers direct requests from the same computer, and refuses requests from other sites. |
 | Huge or broken photos | At most 12 MB and 25 megapixels, no extreme strips, JPEG and PNG only, one analysis at a time. |
+| Photos made to keep the server busy | A JPEG that is stored in hundreds of passes or parts is refused before it is opened. A field with far too much tiny print counts as unreadable, because every line would be enlarged before it is read. |
+| Too many visitors of the public demo | One photo at a time, and visitors take turns. There are twelve places, at most six for one address, which can send 30 photos a minute and has two minutes for each upload. Everybody else is asked to try again. Never more than one copy of the server. |
 | Scripts in the page | A strict content security policy, no inline script, no `innerHTML`, no files from other sites. |
 | Somebody between the app and the database | The connection is encrypted. The address can also ask for a check of the certificate. |
 | Passwords in messages | Errors about the database address never repeat it. Tests look for the token and the password in the log. |
@@ -137,18 +139,21 @@ There is one operator token and no accounts for single inspectors. Limits are ke
 
 ## 8. Container and hosting
 
-The [Dockerfile](../Dockerfile) exports the part model in a stage of its own, so PyTorch does not end up in the image. [start.sh](../deploy/start.sh) prepares the data folder as root and then starts the server as a normal user, who cannot get root rights back. When the container is told to stop, the server gets 30 seconds to finish the photo that it is reading.
+The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and builds the pages in another, so neither PyTorch nor Node.js ends up in the image. [start.sh](../deploy/start.sh) prepares the data folder as root and then starts the server as a normal user, who cannot get root rights back. When the container is told to stop, the server gets 30 seconds to finish the photo that it is reading.
 
 [main.bicep](../deploy/azure/main.bicep) describes the server on Azure: no copy while nobody uses it, one copy otherwise, `/healthz` for the start and for later, both secrets stored as secrets. It names the image by its digest, so exactly the tested image runs.
 
+[demo.bicep](../deploy/azure/demo.bicep) starts the same image as a public demo, with `PARTS_DESK_PUBLIC_DEMO=1`. [demo.py](../src/partsdesk/api/demo.py) then builds a server that only has the public pages and one route, which reads a photo of a tag or a certificate. It opens no storage and loads no part model. The inspection itself runs in the browser, with the same rules in TypeScript. Azure puts the visitor's address at the end of `X-Forwarded-For`, and the limit for each visitor counts by that one.
+
 [ci.yml](../.github/workflows/ci.yml) runs on every push to `main` and on pull requests:
 
-1. The linter, the Bicep compiler and all tests, also against a real Postgres.
-2. Build the image, and check that it refuses to start without a token.
+1. The linters, the Bicep compiler and all tests, also against a real Postgres.
+2. Build the image, and check that it refuses to start without a token, unless it is the public demo.
 3. Walk an inspection through it with 1 CPU and 2 GB of memory, while a second inspector does the same, and measure how fast the health check answers.
 4. Do it again with Postgres over an encrypted connection, throw the container away, and look for the same inspection with a new one.
 5. Stop a container while it reads a photo, and wait for the answer.
-6. Only on `main`: publish the image.
+6. Start the image as the public demo, visit it without signing in, and then take all of its places at once with the most expensive photos ([crowd_demo.py](../scripts/crowd_demo.py)).
+7. Only on `main`: publish the image.
 
 ## 9. Decisions
 
@@ -158,6 +163,8 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own, so
 | YOLOE-26 instead of a detector of our own | It finds objects by words, so no training photos were needed. YOLO26 without words does not know parts or data plates. |
 | The size is shown but never checked | It is too rough, and the certificate does not state a size to compare it with. |
 | Boxer is optional and separate | It was less exact for small parts, needs more memory than the free server has, and has a license of its own. |
+| The public demo is a server of its own, not a part of the full app | It has no sign-in. What is not there cannot be reached by mistake. |
+| The pages are written in React alone, without HTML files, and are built together with the container | Each page has one source, and nothing that a program wrote has to be stored and compared. |
 | Photos in Postgres instead of a separate file store | One place to set up and to back up. It is enough for a training tool with a few hundred photos. |
 
 ## 10. Open points

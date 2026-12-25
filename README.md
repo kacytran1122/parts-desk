@@ -24,10 +24,11 @@ At the end, the judge lists every disagreement and every open question. It has o
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/), but no account and no key.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js](https://nodejs.org) 22.22.2 or newer, but no account and no key. The second line builds the pages. Repeat it only after a change to them.
 
 ```sh
 uv sync --locked
+(cd frontend && npm ci --ignore-scripts && npm run build)
 uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
@@ -107,8 +108,9 @@ flowchart LR
 | [geometry/](src/partsdesk/geometry/) | Estimates a rough size. One interface, two methods. |
 | [agents/](src/partsdesk/agents/) | Turn what was seen into findings, and compare them. |
 | [storage/](src/partsdesk/storage/) | Keeps inspections and photos, in SQLite and private files or in Postgres. |
-| [api/](src/partsdesk/api/) | The web API: sign-in, limits, routes. |
-| [static/](src/partsdesk/static/) | The finished pages and the training photos. The pages are built from [frontend/](frontend/). |
+| [api/](src/partsdesk/api/) | The web API: sign-in, limits, routes. [demo.py](src/partsdesk/api/demo.py) is the public demo, without a sign-in. |
+| [static/fixtures/](src/partsdesk/static/fixtures/) | The training photos. |
+| [frontend/](frontend/) | The pages, written in React. See [Front end](#front-end). |
 
 [workflow.py](src/partsdesk/workflow.py) decides which step may follow which, [rules.py](src/partsdesk/rules.py) holds the three checks, [service.py](src/partsdesk/service.py) stores each step in one piece, and [report.py](src/partsdesk/report.py) writes the report.
 
@@ -164,27 +166,27 @@ It needs about 1.2 GB of memory of its own, so it does not fit into the small se
 
 ## Deploy
 
-[.env.example](.env.example) explains every setting. A server that others can reach needs `PARTS_DESK_OPS_TOKEN`, at least 24 random characters. Run only one copy, because the limits on sign-ins and photos are kept in its memory.
+[.env.example](.env.example) explains every setting. A server that others can reach needs `PARTS_DESK_OPS_TOKEN`, at least 24 random characters, unless it is the [public demo](#the-public-demo). Run only one copy, because the limits on sign-ins and photos are kept in its memory.
 
 ### Azure Container Apps
 
-The server stops when nobody uses it. The free monthly allowance covers about 50 hours. Inspections and photos are kept in a Postgres database, because Azure throws away the disk of a container whenever it stops.
+The server stops when nobody uses it. The free monthly allowance covers about 50 hours.
 
-1. Create a Postgres database. The free plan of [Neon](https://neon.com) is enough.
-2. Copy the name of the tested image from the latest [run on main](https://github.com/kacytran1122/parts-desk/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess).
-3. In [Azure Cloud Shell](https://shell.azure.com), run this from a clone of the repository. It asks for an operator token, which you make up, and for the address of the database:
+1. Copy the name of the tested image from the latest [run on main](https://github.com/kacytran1122/parts-desk/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess).
+2. In [Azure Cloud Shell](https://shell.azure.com), run this from a clone of the repository. It creates the public demo, which needs no database and no token:
 
    ```sh
    az provider register --namespace Microsoft.App --wait
    az group create --name parts-desk --location eastus
-   az deployment group create --resource-group parts-desk --template-file deploy/azure/main.bicep \
+   az deployment group create --resource-group parts-desk --template-file deploy/azure/demo.bicep \
      --parameters image=ghcr.io/kacytran1122/parts-desk@sha256:PASTE_IT_HERE \
      --query properties.outputs.address.value --output tsv
    ```
 
-4. Walk a training inspection through the new server with [check_deployment.py](scripts/check_deployment.py).
+3. For the full app, create a Postgres database first, because Azure throws away the disk of a container whenever it stops. The free plan of [Neon](https://neon.com) is enough. Then run the last command with `main.bicep`. It asks for an operator token, which you make up, and for the address of the database.
+4. Try the new server with [check_demo.py](scripts/check_demo.py) or [check_deployment.py](scripts/check_deployment.py).
 
-[The guide](deploy/azure/README.md) explains every step, the costs, updates and what to do when something fails.
+[The guide](deploy/azure/README.md) explains every step, other regions, the costs, updates and what to do when something fails.
 
 ### Render
 
@@ -198,18 +200,17 @@ The server stops when nobody uses it. The free monthly allowance covers about 50
 
 [.devcontainer/](.devcontainer/) sets up the same tools in Coder and other places that support Dev Containers. Keep `data/` on a volume that lasts, and set the operator token before you share the forwarded port.
 
-### Vercel, as a public demo
+### The public demo
 
-The [web/](web/) folder is a separate, smaller version for the public. A Python function reads the photos of the tag and the certificate, at most 4 MB each, and keeps nothing. The inspections stay in the visitor's browser. It does not check part photos. Use only made-up documents there.
+A smaller version that everybody can try without signing in. The server reads the photos of the tag and the certificate and keeps nothing. The inspections stay in the visitor's browser. It does not check part photos. Use only made-up documents there.
 
 - **Pages.** They are the same as in the app and are built together with them, see [Front end](#front-end).
 - **Rules.** Because the inspections stay in the browser, [cases.ts](frontend/src/backends/cases.ts) repeats the rules in TypeScript. A test replays the same inspections through both versions and fails when they disagree.
-
-Deploy it from `web/` with the Vercel CLI. RapidOCR 1.4.4 is copied into that folder, with its license in [web/ocr-licenses/](web/ocr-licenses/), because installing it would bring a second copy of OpenCV that does not fit into the function.
+- **On your computer or in the container.** Set `PARTS_DESK_PUBLIC_DEMO=1` and leave the token and the database empty.
 
 ## Front end
 
-The landing page and the worksheet are written in React and TypeScript, in [frontend/](frontend/). The finished pages are part of the repo, so the app, its container and Vercel do not need Node.js. You need it (version 22.22.2 or newer) only to change the pages:
+The landing page and the worksheet are written in React and TypeScript, in [frontend/](frontend/). There are no HTML files: React also writes the frame around each page ([Frame.tsx](frontend/src/shared/Frame.tsx)). Node.js builds the pages into `frontend/dist`, which is not part of the repo. The container does that by itself. To change the pages:
 
 ```sh
 cd frontend
@@ -217,10 +218,8 @@ npm ci --ignore-scripts
 npm run dev    # shows every change at once, with the app from above running on port 8000
 npm run check  # types and style
 npm test
-npm run build  # writes the finished pages for the app and for the public demo
+npm run build  # builds the pages for the app and for the public demo
 ```
-
-Commit what the last command writes together with your change. GitHub builds the pages again and fails when they differ.
 
 ## Tests
 
@@ -229,20 +228,21 @@ uv run pytest --cov
 uvx ruff@0.15.2 check src tests scripts
 ```
 
-The tests read the real training photos and need no network. At least 80% of the code has to be covered. Without Node.js 22.18 or newer, the test that compares the rules of the public demo with the server's is skipped on your computer. To test Postgres as well, give them a database that holds nothing else:
+The tests read the real training photos and the pages, so build the pages first, as in [Try it](#try-it). They need no network. At least 80% of the code has to be covered. Without Node.js 22.18 or newer, the test that compares the rules of the public demo with the server's is skipped on your computer. To test Postgres as well, give them a database that holds nothing else:
 
 ```sh
 docker run --detach --env POSTGRES_PASSWORD=test --publish 127.0.0.1:5432:5432 postgres:17
 PARTS_DESK_TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres uv run pytest
 ```
 
-GitHub runs all of this for every pull request to `main`. It also builds the container, starts it with 1 CPU and 2 GB of memory, and walks an inspection through it, once with files and once with Postgres. After a push to `main`, it publishes the image that passed.
+GitHub runs all of this for every pull request to `main`. It also builds the container, starts it with 1 CPU and 2 GB of memory, and walks an inspection through it, once with files, once with Postgres and once as the public demo. Then it sends the demo as many of the most expensive photos as it accepts at once. After a push to `main`, it publishes the image that passed.
 
 ## Security
 
 - **Text in photos is data.** It is stored and shown, but it never chooses a step. Only the inspector's own commands move an inspection.
 - **Sign-in.** Everything except the page itself, the training pictures and `/healthz` needs the operator token. It has at least 24 characters and is checked before the rest of a request is read.
 - **Without a token,** the server only answers requests from the same computer. Never put a proxy or a tunnel in front of such a server.
+- **The public demo** has no sign-in and keeps nothing that would need one. It reads a photo, answers and forgets it, and the rest of the app is not there. Visitors take turns, and each of them can send 30 photos a minute.
 - **Evidence** is private: files that only the server's user can read, or a Postgres schema of its own. The report lists a SHA-256 hash for every photo and crop.
 - **The way to the database** is encrypted. [.env.example](.env.example) says how to check the certificate of the database too.
 - **Secrets** come from the environment. They are never stored, logged or sent back. In the container, the server runs without root rights.
@@ -260,8 +260,8 @@ Parts Desk is licensed under the [GNU AGPL 3.0](LICENSE). If you change it and l
 | Finding parts | MobileCLIP2 by Apple. It was used once, to turn our search words into the numbers in `scripts/part_prompts.npz` | Weights for research purposes only. Only [encode_part_prompts.py](scripts/encode_part_prompts.py) downloads them, not the app and not the container |
 | Rough size (optional) | Boxer by Meta, not included | Its own BOXER License since November 17, 2026, which allows commercial use. Older copies are for non-commercial use only (CC BY-NC 4.0) |
 | Rough size (optional) | The DINOv3 model file that Boxer needs, not included | DINOv3 License |
-| Reading text | RapidOCR, also copied into `web/` | Apache-2.0 |
-| The pages | React by Meta, built into the pages | [MIT](src/partsdesk/static/assets/licenses.md) |
+| Reading text | RapidOCR | Apache-2.0 |
+| The pages | React by Meta, built into the pages | [MIT](https://github.com/facebook/react/blob/main/LICENSE). The app hands the text out at `/static/assets/licenses.md` |
 | The pages | The typeface Nunito, in [fonts/](frontend/public/fonts/) | [SIL Open Font License](frontend/public/fonts/OFL.txt) |
 
 The BOXER License and the DINOv3 License both forbid any use for activities under the US arms export rules (ITAR) and for military purposes. Some aircraft parts fall under these rules, so read both licenses before you use Boxer for anything but training.

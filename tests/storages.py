@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
@@ -30,9 +31,23 @@ def own_schema() -> Iterator[str]:
     if not URL:
         pytest.skip("Set PARTS_DESK_TEST_DATABASE_URL to test with Postgres.")
     name = f"test_{uuid.uuid4().hex}"
-    yield name
-    with psycopg.connect(URL, autocommit=True) as connection:
-        connection.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
+    try:
+        yield name
+    finally:
+        with psycopg.connect(URL, autocommit=True) as connection:
+            connection.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
+
+
+@contextmanager
+def own_database() -> Iterator[str]:
+    """The address of a database that no other test uses. Even an open transaction of another test can matter:
+    Postgres does not reuse the place of deleted rows while somebody in the same database might still see them."""
+    with own_schema() as name, psycopg.connect(URL, autocommit=True) as connection:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        try:
+            yield urlsplit(URL)._replace(path=f"/{name}").geturl()
+        finally:
+            connection.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 @contextmanager

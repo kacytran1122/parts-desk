@@ -1,7 +1,6 @@
-"""The landing page and the worksheet, as `npm run build` in frontend/ leaves them for the app and the public site."""
+"""The landing page and the worksheet, as `npm run build` in frontend/ leaves them for the app and the public demo."""
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from html import unescape
@@ -13,13 +12,12 @@ import numpy as np
 import pytest
 from bench_scene import training_scene
 
-from partsdesk.api.app import SECURITY_HEADERS
+from partsdesk.api.base import PAGES
 from partsdesk.domain import CaptureKind, CaptureSource
+from partsdesk.inputs.training import FOLDER as PHOTOS
 
 ROOT = Path(__file__).resolve().parents[1]
-APP, SITE = ROOT / "src/partsdesk/static", ROOT / "web/public"
-PAGES = {"app landing": APP / "index.html", "app worksheet": APP / "desk.html",
-         "public landing": SITE / "index.html", "public worksheet": SITE / "desk/index.html"}
+APP, DEMO = PAGES / "app", PAGES / "public"
 ROUTES = {"/", "/desk"}
 
 
@@ -52,18 +50,20 @@ def page(path: Path) -> Page:
     return Page(path.read_text(encoding="utf-8"))
 
 
-@pytest.fixture(params=PAGES, ids=lambda name: name)
+@pytest.fixture(params=["app/landing", "app/desk", "public/landing", "public/desk"])
 def any_page(request: pytest.FixtureRequest) -> tuple[Path, Page]:
-    path = PAGES[request.param]
-    return (APP if path.is_relative_to(APP) else SITE / "static"), page(path)
+    path = PAGES / f"{request.param}.html"
+    return path.parent, page(path)
 
 
 def test_links_and_files_exist(any_page: tuple[Path, Page]) -> None:
-    static, found = any_page
+    folder, found = any_page
     ids = set(found.values("id"))
     for link in found.values("href") + found.values("src"):
-        if link.startswith("/static/"):
-            assert (static / link.removeprefix("/static/")).is_file(), link
+        if link.startswith("/static/fixtures/"):
+            assert (PHOTOS / link.removeprefix("/static/fixtures/")).is_file(), link
+        elif link.startswith("/static/"):
+            assert (folder / link.removeprefix("/")).is_file(), link
         elif link.startswith("#"):
             assert link[1:] in ids, link
         else:
@@ -87,26 +87,16 @@ def test_pages_are_usable_without_seeing_them(any_page: tuple[Path, Page]) -> No
         assert set(found.values(name)) <= set(ids), name
 
 
-def test_the_public_site_shares_everything_but_the_worksheet_and_the_part_photo() -> None:
+def test_the_demo_shares_everything_but_the_worksheet_with_the_app() -> None:
     def files(folder: Path) -> dict[str, bytes]:
         return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
 
-    app, site = files(APP), files(SITE / "static")
-    own = {"index.html", "desk.html", "fixtures/part.jpg", "fixtures/part.json"}  # the public site checks no parts
-    assert set(site) == set(app) - own
-    assert [name for name in site if site[name] != app[name]] == ["assets/desk.js"]
-    assert (SITE / "index.html").read_bytes() == (APP / "index.html").read_bytes()
+    app, shared = files(APP), files(DEMO)
+    assert set(shared) == set(app)
+    assert {name for name in app if shared[name] != app[name]} == {"desk.html", "static/assets/desk.js"}
 
 
-def test_the_public_site_sends_the_same_security_policy_as_the_app() -> None:
-    settings = json.loads((ROOT / "web/vercel.json").read_text(encoding="utf-8"))
-    sent = {item["key"]: item["value"] for item in settings["headers"][0]["headers"]}
-    assert settings["headers"][0]["source"] == "/(.*)"
-    # Vercel adds Strict-Transport-Security itself.
-    assert sent == {name: value for name, value in SECURITY_HEADERS.items() if name != "Strict-Transport-Security"}
-
-
-STYLES = {name: re.sub(r"/\*.*?\*/", "", (APP / f"assets/{name}.css").read_text(encoding="utf-8"), flags=re.S)
+STYLES = {name: re.sub(r"/\*.*?\*/", "", (APP / f"static/assets/{name}.css").read_text(encoding="utf-8"), flags=re.S)
           for name in ("landing", "desk")}
 
 
@@ -159,7 +149,7 @@ def test_nothing_moves_for_people_who_asked_for_less_motion(name: str) -> None:
 
 def landing(start: str, end: str) -> str:
     """One piece of the landing page, as text with its tags."""
-    html = unescape((APP / "index.html").read_text(encoding="utf-8")).replace("<!-- -->", "")  # React's seams
+    html = unescape((APP / "landing.html").read_text(encoding="utf-8")).replace("<!-- -->", "")  # React's seams
     return html[html.index(start):html.index(end)]
 
 
@@ -173,7 +163,7 @@ def shown_labels() -> dict[str, str]:
 
 
 def test_the_landing_page_stays_short() -> None:
-    words = " ".join(text for tag, text in page(APP / "index.html").words if tag != "title").split()
+    words = " ".join(text for tag, text in page(APP / "landing.html").words if tag != "title").split()
     assert len(words) <= 200
 
 
@@ -220,7 +210,7 @@ def test_the_lines_over_the_training_part_lie_on_the_part() -> None:
 
 def test_the_photo_on_the_landing_page_is_the_training_photo() -> None:
     left, top, width, height = map(int, re.search(r'viewBox="(\d+) (\d+) (\d+) (\d+)"', part_section()).groups())
-    photo = cv2.imread(str(APP / "fixtures/part.jpg"))[top:top + height, left:left + width]
-    shown = cv2.imread(str(APP / "img/part.webp"))
+    photo = cv2.imread(str(PHOTOS / "part.jpg"))[top:top + height, left:left + width]
+    shown = cv2.imread(str(APP / "static/img/part.webp"))
     small = [cv2.resize(picture, (120, 80), interpolation=cv2.INTER_AREA).astype(int) for picture in (photo, shown)]
     assert np.abs(small[0] - small[1]).max() < 12

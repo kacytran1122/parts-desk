@@ -1,10 +1,7 @@
 import { type ReactNode, StrictMode } from "react";
-import { createRoot, hydrateRoot } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
 
-/** React takes over the page that was built ahead. `npm run dev` builds nothing ahead, so there it starts from zero. */
+/** React continues with the page that it has written ahead, see ahead.tsx. */
 export function start(page: ReactNode): void {
-  const root = document.getElementById("root")!;
-  const checked = <StrictMode>{page}</StrictMode>;
-  if (root.firstElementChild) hydrateRoot(root, checked);
-  else createRoot(root).render(checked);
+  hydrateRoot(document.getElementById("root")!, <StrictMode>{page}</StrictMode>);
 }

@@ -90,8 +90,8 @@ test("the evidence picture stays with its photo, and is gone once the photo is r
 test("a photo that is too large never leaves the browser", async () => {
   const sent = answerWith(TAG);
   const { id } = await site.open();
-  const limit = 4 * 1024 * 1024;
-  await expect(site.upload(id, "tag", photo(limit + 1))).rejects.toThrow("Use a photo under 4 MB.");
+  const limit = 12 * 1024 * 1024;
+  await expect(site.upload(id, "tag", photo(limit + 1))).rejects.toThrow("Use a photo under 12 MB.");
   expect(sent).not.toHaveBeenCalled();
   expect((await site.upload(id, "tag", photo(limit))).stage).toBe("confirming_tag");
 });

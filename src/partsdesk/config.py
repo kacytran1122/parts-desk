@@ -13,6 +13,7 @@ MIN_QR_WIDTH, MAX_QR_WIDTH = 5, 500  # millimetres
 BOXER_PROGRAM = "run_boxer.py"
 DATABASE_NAME = "parts-desk-2.sqlite3"  # a new name, so a version 1 database is never opened
 POSTGRES = ("postgresql://", "postgres://")
+SWITCH = {"": False, "0": False, "1": True}
 
 
 class SizeMethod(StrEnum):
@@ -38,6 +39,7 @@ class Settings:
     qr_width_mm: float | None = None  # of the printed training codes, without their white border
     boxer_dir: Path | None = None
     boxer_python: Path | None = None
+    public_demo: bool | None = False  # no sign-in, and nothing is kept. None: the word was not understood
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
@@ -51,7 +53,8 @@ class Settings:
                    database_url=value("PARTS_DESK_DATABASE_URL"), part_model=path("PARTS_DESK_PART_MODEL"),
                    size_method=value("PARTS_DESK_SIZE_METHOD") or SizeMethod.QR,
                    qr_width_mm=_number(value("PARTS_DESK_QR_WIDTH_MM")),
-                   boxer_dir=path("PARTS_DESK_BOXER_DIR"), boxer_python=path("PARTS_DESK_BOXER_PYTHON"))
+                   boxer_dir=path("PARTS_DESK_BOXER_DIR"), boxer_python=path("PARTS_DESK_BOXER_PYTHON"),
+                   public_demo=SWITCH.get(value("PARTS_DESK_PUBLIC_DEMO")))
 
     @property
     def db_path(self) -> Path:
@@ -65,6 +68,10 @@ class Settings:
         """Configuration problems that block a safe start (no values included)."""
         with_boxer = self.size_method == SizeMethod.BOXER
         checks = (
+            (self.public_demo is None, "PARTS_DESK_PUBLIC_DEMO must be 1, or empty."),
+            (bool(self.public_demo and (self.ops_token or self.database_url)),
+             "PARTS_DESK_PUBLIC_DEMO has no sign-in and keeps nothing. Remove PARTS_DESK_OPS_TOKEN and "
+             "PARTS_DESK_DATABASE_URL, or the demo."),
             (0 < len(self.ops_token) < MIN_TOKEN_LENGTH,
              f"PARTS_DESK_OPS_TOKEN must be at least {MIN_TOKEN_LENGTH} characters."),
             (self.database_url != "" and not self.database_url.startswith(POSTGRES),

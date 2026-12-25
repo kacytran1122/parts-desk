@@ -9,9 +9,10 @@ from partsdesk.api.app import create_app
 from partsdesk.config import MIN_TOKEN_LENGTH, Settings
 
 ROOT = Path(__file__).resolve().parents[1]
-AZURE = "deploy/azure/main.bicep"
-DEPLOYMENTS = ("Dockerfile", "deploy/start.sh", AZURE, "deploy/azure/README.md", "render.yaml", ".env.example",
-               "README.md")
+AZURE, AZURE_DEMO = "deploy/azure/main.bicep", "deploy/azure/demo.bicep"
+FULL_APP = {"ops_token": "t" * MIN_TOKEN_LENGTH}
+DEPLOYMENTS = ("Dockerfile", "deploy/start.sh", AZURE, AZURE_DEMO, "deploy/azure/README.md", "render.yaml",
+               ".env.example", "README.md")
 
 
 class Names(dict[str, str]):
@@ -53,24 +54,47 @@ def test_the_example_file_names_every_setting(settings: set[str]) -> None:
     assert set(re.findall(r"^(PARTS_DESK_[A-Z_]+)=", text_of(".env.example"), re.MULTILINE)) == settings
 
 
-@pytest.mark.parametrize(("name", "pattern", "times"), [
-    (AZURE, r"path: '([^']+)'", 2),  # once for the start and once for later
-    ("render.yaml", r"healthCheckPath: (\S+)", 1),
+@pytest.mark.parametrize(("name", "pattern", "times", "settings"), [
+    (AZURE, r"path: '([^']+)'", 2, FULL_APP),  # once for the start and once for later
+    (AZURE_DEMO, r"path: '([^']+)'", 2, {"public_demo": True}),
+    ("render.yaml", r"healthCheckPath: (\S+)", 1, FULL_APP),
 ])
-def test_the_health_check_of_a_deployment_needs_no_token(name: str, pattern: str, times: int, tmp_path: Path) -> None:
+def test_the_health_check_of_a_deployment_needs_no_token(name: str, pattern: str, times: int, settings: dict,
+                                                         tmp_path: Path) -> None:
     paths = re.findall(pattern, text_of(name))
-    with TestClient(create_app(Settings(tmp_path, ops_token="t" * MIN_TOKEN_LENGTH))) as client:
+    with TestClient(create_app(Settings(tmp_path, **settings))) as client:
         assert [client.get(path).json() for path in paths] == [{"status": "ok"}] * times
 
 
-def test_azure_sends_requests_to_the_port_of_the_container() -> None:
-    assert number(r"var port = (\d+)", AZURE) == number(r"\bPORT=(\d+)", "Dockerfile")
+@pytest.mark.parametrize("name", [AZURE, AZURE_DEMO])
+def test_azure_sends_requests_to_the_port_of_the_container(name: str) -> None:
+    assert number(r"var port = (\d+)", name) == number(r"\bPORT=(\d+)", "Dockerfile")
 
 
 def test_azure_refuses_a_token_that_the_app_would_refuse() -> None:
     assert number(r"@minLength\((\d+)\)\n@secure\(\)\nparam operatorToken", AZURE) == MIN_TOKEN_LENGTH
 
 
-def test_azure_waits_longer_for_a_photo_than_the_server_does() -> None:
+@pytest.mark.parametrize("name", [AZURE, AZURE_DEMO])
+def test_azure_waits_longer_for_a_photo_than_the_server_does(name: str) -> None:
     server = number(r"--timeout-graceful-shutdown (\d+)", "deploy/start.sh")
-    assert number(r"terminationGracePeriodSeconds: (\d+)", AZURE) > server
+    assert number(r"terminationGracePeriodSeconds: (\d+)", name) > server
+
+
+@pytest.mark.parametrize("name", [AZURE, AZURE_DEMO])
+def test_azure_runs_one_small_server_at_most_and_stops_it_when_nobody_uses_it(name: str) -> None:
+    """Every further copy, and every hour without visitors, would cost money."""
+    assert number(r"minReplicas: (\d+)", name) == 0 and number(r"maxReplicas: (\d+)", name) == 1
+    assert number(r"cpu: (\d+)", name) == 1 and number(r"memory: '(\d+)Gi'", name) == 2
+
+
+def test_the_demo_on_azure_is_switched_on_and_holds_no_secrets() -> None:
+    assert "{ name: 'PARTS_DESK_PUBLIC_DEMO', value: '1' }" in text_of(AZURE_DEMO)
+    assert not re.search(r"@secure|secrets:|secretRef|operatorToken|databaseUrl", text_of(AZURE_DEMO))
+
+
+def test_both_servers_on_azure_share_one_environment() -> None:
+    """Whoever starts with the demo and adds the full app later must not change the first one."""
+    first, second = (re.findall(r"^resource environment .*?^}", text_of(name), re.MULTILINE | re.DOTALL)
+                     for name in (AZURE, AZURE_DEMO))
+    assert len(first) == 1 and first == second
