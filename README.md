@@ -301,7 +301,7 @@ GitHub runs all of this for every pull request to `main`. It also builds the con
 - **Secrets** come from the environment. They are never stored, logged or sent back. In the container, the server runs without root rights.
 - **Limits.** A photo can have 12 MB and 25 megapixels, an inspection 40 photos, and the server reads one photo at a time.
 
-With 1 CPU, reading a certificate took 4 to 15 seconds, and the server needed up to 1.3 GB of memory. The full app now reads both numbers twice, which takes about a third longer.
+With 1 CPU, a photo of the part took about 1 second and a certificate 4 to 15 seconds. The server needed up to 1.5 GB of its 2 GB of memory, when 12 visitors sent the largest photos at the same time. The full app now reads both numbers twice, which takes about a third longer.
 
 ## Licenses
 
