@@ -19,24 +19,29 @@ Version 1 guided a technician through a live FaceTime call. Version 2 works with
 ```mermaid
 stateDiagram-v2
     [*] --> awaiting_tag
-    awaiting_tag --> confirming_tag: capture
+    awaiting_tag --> confirming_part: part with its tag
+    confirming_part --> awaiting_certificate: confirm, tag was read
+    confirming_part --> awaiting_tag: retake, or no tag was read
+    awaiting_tag --> confirming_tag: tag alone
     confirming_tag --> awaiting_tag: retake
     confirming_tag --> awaiting_certificate: confirm
     awaiting_certificate --> confirming_certificate: capture
     confirming_certificate --> awaiting_certificate: retake
     confirming_certificate --> review_ready: confirm
     review_ready --> confirming_certificate: new certificate
-    review_ready --> confirming_part: part photo
+    review_ready --> confirming_part: new part photo
     confirming_part --> review_ready: confirm or retake
     review_ready --> closed: close
 ```
 
-An inspection can be closed from every stage. [workflow.py](../src/partsdesk/workflow.py) holds all allowed steps in one table, and anything else is refused with a hint about what comes next.
+An inspection can be closed from every stage. [workflow.py](../src/partsdesk/workflow.py) holds all allowed steps in one table, and anything else is refused with a hint about what comes next. After a photo of the part, the next stage is the first paper that is still missing.
 
 - A newer photo replaces a candidate that is not confirmed yet.
 - A confirmation names its photo. If another photo has become the candidate in the meantime, the confirmation is refused.
 - A new certificate can replace the confirmed one. Until it is confirmed, the old findings stay. If it is rejected, the old certificate stands.
-- The part photo is optional and has a confirmation of its own. Its values cannot be corrected, only confirmed or taken again.
+- The first photo shows the part with its tag. If exactly one tag in it can be read, confirming the photo also confirms the numbers of the tag. They are stored as a reading of the tag with the hash of the same photo, so nothing counts them as a second source. Only these numbers can be corrected, not what was seen of the part.
+- If no tag can be read there, the photo of the part can still be confirmed, and the camera asks for the tag alone.
+- The part is not required. The tag alone is enough to go on, and a photo of the part can follow with the results. A server without the part model always starts with the tag.
 - One inspection holds at most 40 photos.
 
 ## 3. From a photo to a finding
@@ -60,7 +65,7 @@ An inspection can be closed from every stage. [workflow.py](../src/partsdesk/wor
 | Tag | none, only the QR reader | Part number and serial number |
 | Certificate | `paper_agent` | Blocks 7 (description), 8 (part number) and 10 (serial number), and a second reading of the two numbers |
 | Certificate | `issuer_agent` | Whether the issuer's section in the footer is present, missing or cannot be judged |
-| Part | `part_agent` | The clearest part, other parts, the data plate, the tag beside it, codes that could not be read, a rough size |
+| Part | `part_agent` | The part, how many other parts there are, the tag beside it, codes that could not be read, a rough size, the data plate |
 
 Every finding is an [AgentFinding](../src/partsdesk/agents/finding.py). Its `claim` is always a sentence that we wrote. What the photo says goes into `value` and `text`. `confidence` is the method's own score, or empty when the method gives none. The crop is stored as a private file with its SHA-256 hash.
 
@@ -76,6 +81,15 @@ Every finding is an [AgentFinding](../src/partsdesk/agents/finding.py). Its `cla
 So it catches many mistakes, but not all of them, and a doubt does not mean that the number is wrong. It makes the reading of a certificate about a third longer. Reading both strips in one picture was not faster, and it lost more of the right numbers.
 
 **The part model** is one ONNX file. [export_part_model.py](../scripts/export_part_model.py) builds it from the original weights and from our search words, which were turned into numbers once ([prompts.py](../src/partsdesk/vision/prompts.py)). The app needs neither PyTorch nor Ultralytics. The model finds shapes well and names them badly, so its name for a part is only a hint, and no check uses it.
+
+- **The words.** The model goes by looks. The first seven words for parts were all about round metal things, and the model missed angular and thin ones. We tried 116 words on the test pictures and kept the few that found something new: it finds thin sleeves as a "cup" and angular parts as a "gray block". The inspector reads a plain name instead, such as "cup or sleeve".
+- **The limit** is low, a score of 0.15, because a missed part is worse than a wrong one. The inspector sees the outline and can take another photo. A data plate needs 0.25, and it has to be 0.1 stronger than a part on the same spot.
+- **Which object is the part?** The one nearest to a tag that can be read, or else the largest one. We added one to three real objects to pictures of a part. The clearest object was the part in 54 of 207, the one nearest to the tag in 132 of 205. It was right in all 111 pictures where the part really was nearest to its tag and the tag could be read.
+
+| Tried on | With the first words | Now |
+|---|---|---|
+| 301 pictures with one part | 218 right | 301 right |
+| 44 objects in 6 real photos, outlined by hand | 14 found | 35 found |
 
 ## 4. Checks and judge
 
@@ -113,7 +127,7 @@ The passages were checked on 24 December 2026:
 
 **The plan** ([planner.py](../src/partsdesk/agents/planner.py)) has a goal and a list of tasks. Each task says why it is there and who does it, and one of them is next. A reading that waits for the inspector always comes first. Otherwise the order is:
 
-1. Photograph the tag, then the certificate, and compare them.
+1. Photograph the part with its tag, then the certificate, and compare them. The tag alone comes next when it could not be read beside the part, or after three photos of the part that led to nothing.
 2. What another photo can settle: the certificate again, the part, the part again. The plan stops asking after three photos of the same thing that could be read, or three in a row that led to nothing.
 3. What only a person can do: ask the issuer, look at the earlier inspection.
 4. The last task is always the decision of an inspector.
@@ -188,7 +202,7 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 
 [main.bicep](../deploy/azure/main.bicep) describes the server on Azure: no copy while nobody uses it, one copy otherwise, `/healthz` for the start and for later, both secrets stored as secrets. Azure asks every second whether the server is ready, because the first visitor after a pause is waiting for that. It names the image by its digest, so exactly the tested image runs.
 
-[demo.bicep](../deploy/azure/demo.bicep) starts the same image as a public demo, with `PARTS_DESK_PUBLIC_DEMO=1`. [demo.py](../src/partsdesk/api/demo.py) then builds a server that only has the public pages and one route, which reads a photo of a tag or a certificate. It opens no storage and loads no part model. The inspection itself runs in the browser, with the same rules in TypeScript. Azure puts the visitor's address at the end of `X-Forwarded-For`, and the limit for each visitor counts by that one.
+[demo.bicep](../deploy/azure/demo.bicep) starts the same image as a public demo, with `PARTS_DESK_PUBLIC_DEMO=1`. [demo.py](../src/partsdesk/api/demo.py) then builds a server that only has the public pages and one route for photos, which reads a part, a tag or a certificate. It opens no storage. The pictures of the evidence travel in the answer, as smaller JPEGs. The inspection itself runs in the browser, with the same rules in TypeScript. Azure puts the visitor's address at the end of `X-Forwarded-For`, and the limit for each visitor counts by that one.
 
 [ci.yml](../.github/workflows/ci.yml) runs on every push to `main` and on pull requests:
 
@@ -208,6 +222,7 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 | A word search instead of a vector database | Seven passages need no more. It runs inside the server, and a test can check every sentence. |
 | The app learns by counting, and only gives hints | A few corrections are too few to train a model. A count can be explained, and a wrong one does no harm. |
 | YOLOE-26 instead of a detector of our own | It finds objects by words, so no training photos were needed. YOLO26 without words does not know parts or data plates. |
+| The part comes first, and its tag lies beside it | The inspector has the part in the hand, and it is what the inspection is about. One photo then gives the part, its numbers and the scale for its size. |
 | The camera comes first, and one press takes one photo | An inspector has papers in the hand, not files. Reading a live video would keep the small server busy, and nobody could say later which picture was read. |
 | The size is shown but never checked | It is too rough, and the certificate does not state a size to compare it with. |
 | Boxer is optional and separate | It was less exact for small parts, needs more memory than the free server has, and has a license of its own. |
@@ -217,7 +232,8 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 
 ## 11. Open points
 
-- The live camera was tried in Chromium, Firefox and WebKit with films and drawings of the papers, but not with a real phone and printed paper.
+- The live camera was tried in Chromium, Firefox and WebKit with films and drawings of the part and the papers, but not with a real phone, a real part and printed paper.
+- The detector was tried on few photos of real parts, and its words were chosen on the same ones. It also outlines things that are no parts.
 - The size was only measured on drawings, never on real photos of parts with a known size. The same goes for the second reading.
 - The rule `PD-GE-FOOTER@1` says that the falsified certificates lacked the User/Installer Responsibilities. Web searches that quote the FAA notice confirmed the short block 7, but not the missing section. A person should open the notice and compare.
 - The app learns from everybody who has the token, and it does not know who was right.

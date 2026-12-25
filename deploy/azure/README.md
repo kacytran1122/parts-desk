@@ -7,7 +7,7 @@ two things:
 | | Public demo | Full app |
 | --- | --- | --- |
 | Who can use it | Everybody, without signing in | Inspectors, with the operator token |
-| What it checks | The papers | The papers and the part |
+| What it does | Finds the part and checks its papers | The same, and it plans, remembers and doubts itself |
 | Where inspections are | In the browser of each visitor. The server keeps nothing | In your Postgres database, with the photos |
 | What you need | An Azure account | An Azure account and a database |
 | File | [demo.bicep](demo.bicep) | [main.bicep](main.bicep) |
