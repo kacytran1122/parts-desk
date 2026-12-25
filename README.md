@@ -34,12 +34,14 @@ uv sync --locked
 uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-Open <http://127.0.0.1:8000> and choose **Open the worksheet**. On your own computer, it works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
+Open <http://127.0.0.1:8000> and choose **Open the worksheet**. It starts with the camera, and your browser asks whether the page may use it. On your own computer, the app works without signing in. The first certificate takes a few seconds longer, because the text reader has to load.
 
 ### Demo in two minutes
 
-1. **New inspection**, then **Read training QR**. The tag reads `1856M94P01` / `00482` and waits in **Confirm tag reading**. Nothing counts until you press **Confirm**.
-2. Choose **Matching serial · section missing**, then **Analyze photo**, then **Confirm**.
+This works without paper and without a camera, because the page has training photos.
+
+1. Under **Scan the tag**, press **Training photo**. The tag reads `1856M94P01` / `00482` and waits in **Confirm tag reading**. Nothing counts until you press **Confirm**.
+2. Now the camera looks for the certificate. Press **Training photo**, pick **Matching serial · section missing**, then **Confirm**.
 3. Result: **IDs match**, **Issuer verification needed**, **Part named in notice**. Open the crop of the blank section, the read text and the SHA-256 hashes, and the **Draft issuer verification request**.
 4. **Export evidence report** downloads the whole record as JSON.
 
@@ -54,7 +56,15 @@ The other training photos show harder cases:
 
 **Correct a value before confirming** fixes a misread. The report keeps what was read beside what was confirmed. **Retake** rejects a reading and deletes its crop. While a new certificate waits for confirmation, the summary still shows the last confirmed one.
 
-To rehearse with a real camera, print the pictures in [static/fixtures/](src/partsdesk/static/fixtures/) and use the upload buttons. Keep all four corner marks and the footer in the photo. `uv run python scripts/make_fixtures.py` draws the pictures again.
+### With the camera
+
+1. Print the [practice tag](src/partsdesk/static/fixtures/tag.png) and a [certificate](src/partsdesk/static/fixtures/missing.png), or open them on a second screen. More are in [static/fixtures/](src/partsdesk/static/fixtures/), and `uv run python scripts/make_fixtures.py` draws them again.
+2. Hold the tag inside the frame, press the round button and confirm the reading.
+3. Do the same with the certificate. Keep all four corner marks and the footer inside the frame.
+
+The live picture stays in your browser. Only the photo that you take goes to the server. **Choose a photo** sends a JPEG or PNG file instead.
+
+Browsers only allow the live camera on the computer that runs the app, or on a page with `https`, as every server from [Deploy](#deploy) has. On any other address, the two other buttons still work.
 
 ### With a photo of the part
 
@@ -71,7 +81,7 @@ PARTS_DESK_PART_MODEL=data/part-model.onnx PARTS_DESK_QR_WIDTH_MM=35 \
   uv run uvicorn --factory partsdesk.api.app:create_app --host 127.0.0.1 --port 8000
 ```
 
-Once both papers are confirmed, the card **Photo of the part** opens on the worksheet. Choose **Use training photo**, or **Upload part photo** for your own. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
+Once both papers are confirmed, the results have a card **Photo of the part**. Press **Scan the part** to open the camera again. Look at each picture (press one to enlarge it), then confirm the photo. The list **Before you decide** shows what does not fit and what is still open.
 
 For a good photo:
 
@@ -242,6 +252,7 @@ GitHub runs all of this for every pull request to `main`. It also builds the con
 ## Security
 
 - **Text in photos is data.** It is stored and shown, but it never chooses a step. Only the inspector's own commands move an inspection.
+- **The camera** runs only while the page shows its picture, and never with sound. A photo leaves the browser when the inspector presses the button, not before.
 - **Sign-in.** Everything except the page itself, the training pictures and `/healthz` needs the operator token. It has at least 24 characters and is checked before the rest of a request is read.
 - **Without a token,** the server only answers requests from the same computer. Never put a proxy or a tunnel in front of such a server.
 - **The public demo** has no sign-in and keeps nothing that would need one. It reads a photo, answers and forgets it, and the rest of the app is not there. Visitors take turns, and each of them can send 30 photos a minute.

@@ -2,7 +2,7 @@
 
 This plan explains how Parts Desk works inside, and why. It is for people who want to change it. [The README](../README.md) explains how to run it and [the Azure guide](../deploy/azure/README.md) how to host it.
 
-Version 1 guided a technician through a live FaceTime call. Version 2 works with uploaded photos only. The code for calls, messages and speech is gone, and it is still in the history of the repository.
+Version 1 guided a technician through a live FaceTime call. Version 2 works with single photos, which the inspector takes in the browser or picks as files. The code for calls, messages and speech is gone, and it is still in the history of the repository.
 
 ## 1. What must stay true
 
@@ -39,6 +39,8 @@ An inspection can be closed from every stage. [workflow.py](../src/partsdesk/wor
 - One inspection holds at most 40 photos.
 
 ## 3. From a photo to a finding
+
+**The camera** is part of the page ([camera.ts](../frontend/src/desk/camera.ts)). It asks for up to 2560 × 1920 pixels, because the small print of a certificate reads reliably from about 1,250 pixels across the paper. The frame on the picture has the shape of the printed paper ([scenes.ts](../frontend/src/desk/scenes.ts), compared with the Python template by a test). One press makes one JPEG of exactly what the inspector sees. From there on it is a photo like every other: the server does not know whether it came from the camera or from a file.
 
 | Folder | What happens there |
 |---|---|
@@ -130,6 +132,7 @@ Two versions of the same storage exist. `PARTS_DESK_DATABASE_URL` decides which 
 | Huge or broken photos | At most 12 MB and 25 megapixels, no extreme strips, JPEG and PNG only, one analysis at a time. |
 | Photos made to keep the server busy | A JPEG that is stored in hundreds of passes or parts is refused before it is opened. A field with far too much tiny print counts as unreadable, because every line would be enlarged before it is read. |
 | Too many visitors of the public demo | One photo at a time, and visitors take turns. There are twelve places, at most six for one address, which can send 30 photos a minute and has two minutes for each upload. Everybody else is asked to try again. Never more than one copy of the server. |
+| A camera that watches | It runs only while its picture is on the page: not while a reading waits, not with the results, and not while another tab is in front. The live picture never leaves the browser. A header allows the camera for our own pages only and forbids the microphone. |
 | Scripts in the page | A strict content security policy, no inline script, no `innerHTML`, no files from other sites. |
 | Somebody between the app and the database | The connection is encrypted. The address can also ask for a check of the certificate. |
 | Passwords in messages | Errors about the database address never repeat it. Tests look for the token and the password in the log. |
@@ -161,6 +164,7 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 |---|---|
 | Agents are plain code with small vision models, not language models | Their results can be repeated and tested, they need no key, and a printed instruction has no effect. |
 | YOLOE-26 instead of a detector of our own | It finds objects by words, so no training photos were needed. YOLO26 without words does not know parts or data plates. |
+| The camera comes first, and one press takes one photo | An inspector has papers in the hand, not files. Reading a live video would keep the small server busy, and nobody could say later which picture was read. |
 | The size is shown but never checked | It is too rough, and the certificate does not state a size to compare it with. |
 | Boxer is optional and separate | It was less exact for small parts, needs more memory than the free server has, and has a license of its own. |
 | The public demo is a server of its own, not a part of the full app | It has no sign-in. What is not there cannot be reached by mistake. |
@@ -169,6 +173,7 @@ The [Dockerfile](../Dockerfile) exports the part model in a stage of its own and
 
 ## 10. Open points
 
+- The live camera was tried in Chromium, Firefox and WebKit with films and drawings of the papers, but not with a real phone and printed paper.
 - The size was only measured on drawings, never on real photos of parts with a known size.
 - Only the public demo has been tried on Azure itself, not the full app. The database has only been tried with Postgres 17, not at a host such as Neon.
 - Data plates are found but not read. Names of parts are not reliable.
