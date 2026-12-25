@@ -19,6 +19,13 @@ def _part(item: SeenObject | None) -> AgentFinding:
     if item is None:
         return AgentFinding(Agent.PART, Subject.PART, "No part was found in the photo. The detector can miss small "
                                                       "parts, so go closer.", MODEL_NAME)
+    if item.review:
+        family = item.review.family
+        name = {"instrument": "aircraft instrument", "engine": "aircraft engine",
+                "radio": "radio equipment"}.get(family, family)
+        hint = f"Possible {name}." if name else "Category unclear."
+        return AgentFinding(Agent.PART, Subject.PART, f"{hint} Check the markings to establish identity.",
+                            "Visual review", name or "unclassified object", crop=EvidenceCrop.of(item.crop_png))
     if ref := item.reference:
         name = {"instrument": "aircraft instrument", "engine": "aircraft engine",
                 "radio": "radio equipment"}.get(ref.label, ref.label)
@@ -104,5 +111,7 @@ def report(reading: PartReading) -> tuple[AgentFinding, ...]:
     """Always the part, the tag and the plate, also when they were not found. The inspector sees them in this order."""
     every_tag_was_read = bool(reading.tags) and not reading.unread_codes
     foreground = bool(reading.part and reading.part.foreground)
-    return (_part(reading.part), *_other_parts(reading.other_parts, bool(reading.tags), foreground), _tag(reading),
-            *_unread_codes(reading), *_size(reading.size), _data_plate(reading.plate, every_tag_was_read))
+    visual = reading.part.review.findings if reading.part and reading.part.review else ()
+    return (_part(reading.part), *visual, *_other_parts(reading.other_parts, bool(reading.tags), foreground),
+            _tag(reading), *_unread_codes(reading), *_size(reading.size),
+            _data_plate(reading.plate, every_tag_was_read))

@@ -305,3 +305,10 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 .part-preview > div { min-width: 0; overflow-wrap: anywhere; }
 .part-preview .fold { margin-top: 8px; font-size: 14px; }
 .part-preview .fold a { display: block; color: var(--ink); margin-block: 8px; }
+.catalog-spec dl { margin: 0; }
+.catalog-spec dl > div { border-top: 1px solid var(--edge); padding-block: 8px; }
+.catalog-spec dt { font-weight: 700; font-size: 13px; }
+.catalog-spec dd { margin: 3px 0 0; line-height: 1.45; }
+.lookup { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lookup input { flex: 1; min-width: 0; width: 0; padding: 10px; font-size: 16px; }
+.lookup button { flex: none; }

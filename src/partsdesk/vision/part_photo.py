@@ -8,6 +8,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+from partsdesk.agents.visual import Review
 from partsdesk.geometry.base import PartView, PhotoFacts, SizeEstimate, SizeEstimator, SizeUnavailable
 from partsdesk.vision.detector import Detection, PartDetector
 from partsdesk.vision.foreground import Foreground
@@ -35,6 +36,7 @@ class SeenObject:
     crop_png: bytes
     foreground: bool = False
     reference: Reference | None = None
+    review: Review | None = None
 
 
 @dataclass(frozen=True)
@@ -206,15 +208,20 @@ class PartPhotoReader:
         ordered = canvas.nearest_first(parts, tags) if tags else canvas.largest_first(parts)
         candidate = next(iter(ordered), None)
         part = None
-        vector = None
+        review = None
+        result = None
         if self._foreground and not tags and not codes.unread:
             result = self._foreground.find(photo)
             if result is not None:
                 edge, family, vector = result
+                if self._foreground.index and vector is not None:
+                    detail = self._foreground.detail(photo, edge)
+                    review = self._foreground.index.review(vector, self._foreground.embed(detail))
                 outline = tuple(map(tuple, edge.tolist()))
                 # Require independent evidence of a part. Saliency alone also outlines people and paper.
-                supported = family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
-                                          > MOSTLY for item in parts)
+                supported = family or (review and review.family) or any(
+                    max(canvas.share(item.outline, outline), canvas.share(outline, item.outline)) > MOSTLY
+                    for item in parts)
                 if supported and not _keep_shape(candidate, family, outline, canvas):
                     if family not in {"rotor", "test specimen"}:
                         outline = _assembly(candidate, outline, canvas)
@@ -224,14 +231,13 @@ class PartPhotoReader:
                     parts = (part, *parts)
         if part is None:
             part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
-        # Search after segmentation. A catalogue hit cannot create a part, change a mask or supply a tag.
-        if self._foreground and self._foreground.index and part and vector is not None:
-            detail = self._foreground.detail(photo, edge)
-            match = self._foreground.index.search(vector, self._foreground.embed(detail))
-            if match and (not family or family == "aircraft engine or component" and match.label == "engine"
-                          or family == "flight instrument" and match.label == "instrument"
-                          or family == "avionics unit" and match.label in {"radio", "transmitter", "instrument"}):
-                part = replace(part, reference=match)
+            if (part and result is None and not tags and not codes.unread
+                    and self._foreground and self._foreground.index):
+                # A detector box is enough for a second view when saliency has no usable edge.
+                detail = self._foreground.detail(photo, np.array(part.outline))
+                review = self._foreground.index.review(self._foreground.embed(photo), self._foreground.embed(detail))
+        if part and review:
+            part = replace(part, review=review)
         plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))
         return PartReading(part, max(len(parts) - 1, 0), plate, tags,
                            _straightened(photo, tags), len(codes.unread), _unread(photo, codes.unread),

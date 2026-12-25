@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Capture, Inspection } from "../backends/types";
 import { Action } from "./controls";
 import { Evidence } from "./Evidence";
+import { Specifications } from "./Specifications";
 import { Picture } from "./Picture";
 import { useSheet } from "./sheet";
 import { label, tone } from "./words";
@@ -26,7 +27,8 @@ export function OutlineReview({ part }: { part: Capture }) {
             <a href={record} target="_blank" rel="noreferrer">{title} ↗</a>
             <p className="sub">Visual comparison only. The exact model is unverified.</p>
           </details>
-        ) : <p className="sub">{finding?.has_crop ? "Visual hint only. Check the outline." : "Retake with the part centered."}</p>}
+        ) : finding?.source === "Visual review" ? null : <p className="sub">{finding?.has_crop ? "Visual hint only. Check the outline." : "Retake with the part centered."}</p>}
+      <Specifications key={part.id} part={part} />
       </div>
     </div>
   );

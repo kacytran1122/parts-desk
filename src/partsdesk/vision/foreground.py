@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from partsdesk.vision.reference import ReferenceIndex
+from partsdesk.agents.visual import VisualPlanner
 
 
 def _input(photo: np.ndarray, edge: int, mean: tuple, std: tuple) -> np.ndarray:
@@ -92,7 +92,7 @@ class Foreground:
         options.enable_cpu_mem_arena = False
         self.segment = ort.InferenceSession(str(folder / "u2.onnx"), options, providers=["CPUExecutionProvider"])
         self.clip = ort.InferenceSession(str(folder / "vision.onnx"), options, providers=["CPUExecutionProvider"])
-        self.index = None if building else ReferenceIndex(Path(__file__).with_name("reference.npz"))
+        self.index = None if building else VisualPlanner(Path(__file__).parent)
         with np.load(Path(__file__).with_name("families.npz")) as data:
             self.names, self.vectors = data["names"], data["vectors"]
 
@@ -115,7 +115,7 @@ class Foreground:
         frame = cv2.resize(photo, (320, 320), interpolation=cv2.INTER_AREA)
         specimen = _specimen(frame)
         if specimen is not None:
-            return specimen * (w / 320, h / 320), "test specimen", None
+            return specimen * (w / 320, h / 320), "test specimen", self.embed(photo)
 
         vector = self.embed(photo)
         family = _family(self.names, self.vectors @ vector)
@@ -143,5 +143,5 @@ class Foreground:
         if engine:
             rim = _rim(photo, edge)
             if rim is not edge:
-                return rim, "rotor", None
+                return rim, "rotor", vector
         return edge, family, vector

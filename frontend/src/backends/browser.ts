@@ -134,6 +134,7 @@ export const backend: Backend = {
     const body = object && item.stage === "awaiting_tag" && !item.pending
       ? { id, exported_at, mode: "visual_only", identity_verified: false, certificate_checked: false,
           original_sha256: object.original_sha256, outline: object.agent_findings?.find((entry) => entry.subject === "part"),
+          visual_evidence: object.agent_findings,
           human_determination: "Visual reference only. This report approves nothing." }
       : { ...item, exported_at };
     return new Blob([`${JSON.stringify(body, null, 2)}\n`], { type: "application/json" });

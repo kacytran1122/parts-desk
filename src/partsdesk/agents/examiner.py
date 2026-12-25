@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from partsdesk.agents import issuer_agent, paper_agent, part_agent
+from partsdesk.agents import issuer_agent, paper_agent, part_agent, provenance
 from partsdesk.agents.finding import AgentFinding
 from partsdesk.domain import CaptureKind, Identifiers, Visibility
 from partsdesk.geometry.base import PhotoFacts
@@ -61,4 +61,5 @@ class Examiner:
         reading = self._read_part(photo, facts)
         findings, tag = part_agent.report(reading), reading.tags[0].tag if len(reading.tags) == 1 else None
         return Examination(Identifiers(tag.part, tag.serial) if tag else Identifiers(None, None), findings[0].claim,
-                           crop_png=reading.part.crop_png if reading.part else None, findings=findings)
+                           crop_png=reading.part.crop_png if reading.part else None,
+                           findings=findings + provenance.attribute(photo))

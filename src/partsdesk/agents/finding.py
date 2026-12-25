@@ -7,6 +7,10 @@ from enum import StrEnum
 
 
 class Agent(StrEnum):
+    FAMILY = "family_agent"
+    GALLERY = "gallery_agent"
+    CATALOG = "catalog_agent"
+    VISUAL_REVIEW = "visual_reviewer"
     PAPER = "paper_agent"
     PART = "part_agent"
     ISSUER = "issuer_agent"
@@ -14,6 +18,12 @@ class Agent(StrEnum):
 
 
 class Subject(StrEnum):
+    FAMILY = "family_proposal"
+    NEIGHBORS = "gallery_vote"
+    DETAIL = "detail_vote"
+    EXAMPLE = "catalog_example"
+    PHOTO_SOURCE = "photo_source"
+    VISUAL_REVIEW = "visual_review"
     DESCRIPTION = "description"
     UNCLEAR_DESCRIPTION = "unclear_description"  # it may only be a misreading
     PART_NUMBER = "part_number"
