@@ -170,6 +170,12 @@ def _straightened(photo: np.ndarray, tags: tuple[LocatedTag, ...]) -> bytes | No
         for tag in tags[:MAX_TAGS_SHOWN]]))
 
 
+def _keep_shape(part: SeenObject | None, family: str | None, outline: tuple[Point, ...], canvas: _Canvas) -> bool:
+    """Keep a strong geometric hint when both models agree and CLIP abstains."""
+    return (not family and part is not None and part.score is not None and part.score >= 0.75
+            and canvas.share(part.outline, outline) > 0.85 and canvas.share(outline, part.outline) > 0.85)
+
+
 class PartPhotoReader:
     def __init__(self, detector: PartDetector, estimator: SizeEstimator | None = None,
                  foreground: Foreground | None = None) -> None:
@@ -192,8 +198,9 @@ class PartPhotoReader:
                 edge, family = result
                 outline = tuple(map(tuple, edge.tolist()))
                 # Require independent evidence of a part. Saliency alone also outlines people and paper.
-                if family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
-                                 > MOSTLY for item in parts):
+                supported = family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
+                                          > MOSTLY for item in parts)
+                if supported and not _keep_shape(part, family, outline, canvas):
                     part = SeenObject(family or "unclassified object", None, outline,
                                       _drawn_on(photo, outline, (outline,)), True)
                     parts = tuple(item for item in parts if canvas.share(item.outline, outline) <= MOSTLY)
