@@ -56,7 +56,8 @@ export function subjectOf({ inspection, extra, noPartPhotos }: Aim): Kind | null
   if (stage === "awaiting_certificate") return "certificate";
   if (stage === "review_ready") return extra;
   if (stage !== "awaiting_tag") return null;
-  if (noPartPhotos || inspection?.staged?.length) return "tag";
+  if (inspection?.staged?.length) return extra === "tag" ? "tag" : null;
+  if (noPartPhotos) return "tag";
   // The object comes first. Its tag is needed alone only when the photo of the part did not show its numbers.
   return extra ?? nextTask(inspection?.plan)?.photo ?? (inspection?.part ? "tag" : "part");
 }
@@ -80,6 +81,7 @@ function cameByLink(): boolean {
 
 function nextPlace(now: Inspection, before: Inspection | null, extra: Kind | null): string | undefined {
   if (now.pending && now.pending.id !== before?.pending?.id) return "candidate";
+  if (now.stage === "awaiting_tag" && now.staged?.length && !before?.staged?.length) return "review";
   if (now.stage === before?.stage) return undefined;
   if (subjectOf({ inspection: now, extra })) return "camera-title";
   return before?.stage === "confirming_part" && now.stage === "review_ready" ? "judge-title" : "review";

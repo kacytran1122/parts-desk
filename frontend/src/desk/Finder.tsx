@@ -43,6 +43,7 @@ function OtherWay({ subject }: { subject: Kind }) {
   const button = (words: string, to: Kind | null) =>
     <button type="button" className="cta-quiet finder-other" onClick={() => sheet.photograph(to)}>{words}</button>;
   if (inspection?.stage === "review_ready") return button("Back to the results", null);
+  if (inspection?.staged?.length && subject === "tag") return button("Back to part review", null);
   if (subject === "certificate" || inspection?.staged?.length || noPartPhotos) return null;
   return subject === "part" ? button("Scan only the tag", "tag") : button("Scan the part with its tag", "part");
 }
@@ -95,7 +96,7 @@ export function Finder({ subject }: { subject: Kind | null }) {
       <div className="finder-head">
         <h2 id="camera-title" ref={heading} tabIndex={-1}>{title}</h2>
         {/* A screen reader hears the message from the status line. */}
-        {message && isAboutPhoto && !working ? <p className="finder-message" aria-hidden="true">{message}</p> : !sheet.quick && <p id="camera-hint">{hint}</p>}
+        {message && isAboutPhoto && !working ? <p className="finder-message" aria-hidden="true">{message}</p> : !sheet.quick ? <p id="camera-hint">{hint}</p> : kind === "part" && <p id="camera-hint">Tag optional</p>}
         <CameraChoice camera={camera} />
       </div>
       <div className="finder-view">
@@ -104,13 +105,13 @@ export function Finder({ subject }: { subject: Kind | null }) {
         {photoBeingRead && <img src={photoBeingRead} alt="" />}
       </div>
       <div className="finder-aim">
-        {(look === "live" || (sheet.quick && isProblem(look))) && <Outline {...shape} />}
+        {(look === "live" || (sheet.quick && isProblem(look))) && <Outline {...shape} {...(sheet.quick && kind === "part" ? { ghosts: [] } : {})} />}
         {look === "starting" && <p className="finder-wait"><b>Starting the camera…</b>Your browser may ask you to allow it.</p>}
         {look === "reading" && <p className="finder-wait"><b>Reading the photo…</b></p>}
         {isProblem(look) && <Trouble problem={look} onRetry={tryAgain} />}
       </div>
       <div className="finder-hand">
-        <Upload kind={kind}><Icon lines={PICTURE} />Choose a photo</Upload>
+        <Upload key={sheet.quick ? subject : "upload"} kind={kind}><Icon lines={PICTURE} />{sheet.quick ? "Upload photo or video" : "Choose a photo"}</Upload>
         {!isProblem(camera.state) && (
           <button id="shutter" type="button" className="shutter" aria-label={`Take a photo of the ${kind}`}
             aria-disabled={look !== "live" || undefined} onClick={takePhoto} />

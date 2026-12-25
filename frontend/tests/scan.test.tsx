@@ -156,3 +156,17 @@ test("a certificate with another number is noticed after a scan of the part, too
   await page.press("Scan the part again");
   expect([title(), button("Back to the results") !== null]).toEqual(["Scan the part", true]);
 });
+
+test("a staged object goes straight to visual review and can still receive a tag", async () => {
+  const part = { ...answers.part_confirmed.part!, confirmed: null, raw: { ...answers.part_confirmed.part!.raw, ...NO_TAG } };
+  const item = { ...answers.part_confirmed, stage: "awaiting_tag" as const, part: null, tag: null, staged: [part] };
+  const page = await openAt(item, { confirmReview: async () => item });
+  expect(button("Export visual report")).not.toBeNull();
+  expect(button("Save review")).toBeNull();
+  await page.press("Add tag");
+  expect(title()).toBe("Scan the tag");
+  await page.press("Back to part review");
+  expect(button("Scan another part")).not.toBeNull();
+  await page.press("Scan another part");
+  expect(title()).toBe("Scan the part");
+});

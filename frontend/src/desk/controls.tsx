@@ -1,4 +1,5 @@
-import { type ChangeEvent, type ReactNode, useRef } from "react";
+import { type ChangeEvent, type ReactNode, useRef, useState } from "react";
+import { VideoFrame } from "./VideoFrame";
 import type { Kind } from "../backends/types";
 import { useSheet, useSheetState } from "./sheet";
 
@@ -31,6 +32,9 @@ export function Icon({ lines }: { lines: string }) {
 /** A button that opens the file picker. The picker stays closed while another photo is being read. */
 export function Upload({ kind, children }: { kind: Kind; children: ReactNode }) {
   const sheet = useSheet();
+  const [clip, setClip] = useState<{ file: File; id?: string } | null>(null);
+  const { inspection } = useSheetState();
+  const owner = useRef<string | undefined>(undefined);
   const picker = useRef<HTMLInputElement>(null);
   const wanted = useRef(kind); // what the picker was opened for, because another tab may go on in the meantime
   const pick = () => {
@@ -39,12 +43,21 @@ export function Upload({ kind, children }: { kind: Kind; children: ReactNode }) 
   const send = ({ target }: ChangeEvent<HTMLInputElement>) => {
     const photo = target.files?.[0];
     target.value = ""; // so that the same photo can be picked again
+    if (photo && sheet.quick && (photo.type.startsWith("video/") || /[.](mp4|mov|webm|m4v|avi|mkv)$/i.test(photo.name))) {
+      if (owner.current === inspection?.id && wanted.current === kind) setClip({ file: photo, id: inspection?.id });
+      return;
+    }
     if (photo) void sheet.upload("upload", wanted.current, photo);
   };
   return (
     <>
+      {clip && clip.id === inspection?.id &&
+        <VideoFrame file={clip.file} cancel={() => setClip(null)} submit={(photo) => {
+          setClip(null);
+          void sheet.upload("upload", kind, photo);
+        }} />}
       <Action id="upload" quiet onPress={pick}>{children}</Action>
-      <input ref={picker} type="file" accept="image/png,image/jpeg" hidden onClick={() => { wanted.current = kind; }} onChange={send} />
+      <input ref={picker} type="file" accept={sheet.quick ? "image/png,image/jpeg,video/*" : "image/png,image/jpeg"} hidden onClick={() => { wanted.current = kind; owner.current = inspection?.id; }} onChange={send} />
     </>
   );
 }

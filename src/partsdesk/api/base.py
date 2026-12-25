@@ -24,7 +24,7 @@ PAGES = Path(__file__).resolve().parents[3] / "frontend/dist"  # React writes th
 NOT_BUILT = "The pages are not built yet. Run npm ci --ignore-scripts and npm run build in frontend/, then reload."
 
 SECURITY_HEADERS = {
-    "Content-Security-Policy": ("default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; "
+    "Content-Security-Policy": ("default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; "
                                 "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
                                 "form-action 'self'"),
     "Strict-Transport-Security": "max-age=31536000",

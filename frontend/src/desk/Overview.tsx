@@ -11,8 +11,9 @@ const CHECKS = [
 ] as const;
 
 export function Progress({ inspection }: { inspection: Inspection | null }) {
-  const { noPartPhotos } = useSheetState();
+  const { noPartPhotos, extra } = useSheetState();
   const sheet = useSheet();
+  if (inspection?.stage === "awaiting_tag" && inspection.staged?.length && extra !== "tag") return null;
   const reviewing = sheet.quick && inspection?.pending?.kind === "certificate";
   const steps = [noPartPhotos || (sheet.quick && inspection?.stage === "awaiting_tag" && inspection.staged?.length) ? "Tag" : "Part", "Certificate", "Review"];
   // A photo of the part begins the inspection. After both papers, it belongs to the review.

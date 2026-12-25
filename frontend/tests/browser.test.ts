@@ -208,3 +208,17 @@ test("defer a part and tag, retake paper, then confirm all corrections atomicall
   expect(review.stage).toBe("review_ready");
   await expect(commit("123")).rejects.toThrow(/active candidate/);
 });
+
+test("an object without identifiers exports a visual report without a certificate decision", async () => {
+  const { id } = await site.open();
+  answerWith({ ...SCAN, part: null, serial: null });
+  const first = await site.takeSample(id, "part");
+  await site.stageScan!(id, first.pending!.id);
+  await reload();
+  const report = JSON.parse(await textOf(await site.report(id)));
+  expect(report).toMatchObject({
+    mode: "visual_only", identity_verified: false, certificate_checked: false,
+    original_sha256: SCAN.digest, outline: { subject: "part", value: "cylinder" },
+  });
+  expect(report).not.toHaveProperty("certificate");
+});

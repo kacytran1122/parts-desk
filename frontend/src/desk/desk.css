@@ -293,3 +293,11 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
   .part-preview img { height: 74px; }
   .checkline { font-size: 14px; }
 }
+
+.frame-picker { width: min(560px, 94vw); padding: 18px; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: 18px; }
+.frame-picker::backdrop { background: rgb(5 14 30 / 78%); }
+.frame-picker video { width: 100%; max-height: 55dvh; margin-block: 12px; background: #080f1b; border-radius: 10px; }
+.frame-picker .buttons { margin-top: 16px; }
+.object-review .part-preview { display: grid; grid-template-columns: 1fr; }
+.object-review .part-preview .picture { width: 100%; height: auto; }
+.object-review .part-preview .picture img { height: auto; max-height: 42dvh; object-fit: contain; }

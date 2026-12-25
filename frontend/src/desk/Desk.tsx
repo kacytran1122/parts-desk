@@ -79,8 +79,22 @@ function Scanned({ inspection }: { inspection: Inspection }) {
 
 function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
   const sheet = useSheet();
+  const { extra } = useSheetState();
   const { hints = [], pending, stage, tag, staged, certificate } = inspection;
   if (sheet.quick) {
+    const object = staged?.find((entry) => entry.kind === "part");
+    if (object && stage === "awaiting_tag" && !pending && extra !== "tag") {
+      return <section id="review" tabIndex={-1} className="panel review-sheet object-review">
+        <h2>Part review</h2>
+        <OutlineReview part={object} />
+        <p className="sub">No tag detected. Part and serial numbers are unverified.</p>
+        <div className="buttons">
+          <Action id="new" onPress={sheet.startOver}>Scan another part</Action>
+          <Action id="export" quiet onPress={sheet.exportReport}>Export visual report</Action>
+          <Action id="add-tag" quiet onPress={() => sheet.photograph("tag")}>Add tag</Action>
+        </div>
+      </section>;
+    }
     if ((pending?.kind === "certificate" && staged?.length) || (certificate && !pending)) {
       return <Review key={pending?.id ?? certificate?.id} inspection={inspection} />;
     }
@@ -101,10 +115,9 @@ function Foot({ notice }: { notice: string }) {
   const { earlier, inspection } = useSheetState();
   if (sheet.quick) {
     if (inspection?.pending || inspection?.certificate) return null;
-    const part = inspection?.staged?.find((entry) => entry.kind === "part");
+    if (inspection?.staged?.length && inspection.stage === "awaiting_tag") return null;
     return <div className="desk-foot">
       <p className="sub">Never scan a real certificate. A photo goes to the server when you press the button. Cases stay in this browser.</p>
-      {part && inspection?.stage === "awaiting_tag" && <details className="fold"><summary>Review part photo</summary><OutlineReview part={part} /></details>}
       {earlier && <Action id="earlier" quiet onPress={sheet.openEarlier}>Last review</Action>}
       {inspection && <Action id="new" quiet onPress={sheet.startOver}>Start over</Action>}
     </div>;
