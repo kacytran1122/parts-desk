@@ -27,6 +27,7 @@ from partsdesk.storage.database import StorageUnavailable
 from partsdesk.storage.factory import open_storage
 from partsdesk.vision.detector import PartDetector
 from partsdesk.vision.images import CaptureError
+from partsdesk.vision.foreground import Foreground
 from partsdesk.vision.part_photo import PartPhotoReader
 
 ERRORS: dict[type[Exception], int] = {
@@ -39,7 +40,9 @@ ERRORS: dict[type[Exception], int] = {
 def _part_reader(settings: Settings) -> PartPhotoReader | None:
     if settings.part_model is None:
         return None
-    return PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings))
+    folder = settings.part_model.parent / "foreground"
+    return PartPhotoReader(PartDetector.load(settings.part_model), size_estimator(settings),
+                           Foreground(folder) if folder.is_dir() else None)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

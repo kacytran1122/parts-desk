@@ -22,6 +22,12 @@ RUN npm ci --ignore-scripts
 COPY frontend ./
 RUN npm run build
 
+FROM base AS foreground
+WORKDIR /weights
+ADD --checksum=sha256:309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx u2.onnx
+ADD --checksum=sha256:583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299 https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx vision.onnx
+RUN chmod 644 *.onnx
+
 FROM base
 LABEL org.opencontainers.image.source=https://github.com/kacytran1122/parts-desk \
       org.opencontainers.image.licenses=AGPL-3.0-only
@@ -32,6 +38,7 @@ COPY src ./src
 # Compiled now, because the app's own user cannot write here. It makes a cold start faster.
 RUN UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev
 COPY --from=part-model /build/part-model.onnx ./part-model.onnx
+COPY --from=foreground /weights ./foreground
 COPY --from=pages /frontend/dist ./frontend/dist
 COPY deploy/start.sh /usr/local/bin/partsdesk-start
 RUN chmod 755 /usr/local/bin/partsdesk-start

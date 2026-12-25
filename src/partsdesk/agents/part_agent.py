@@ -19,15 +19,21 @@ def _part(item: SeenObject | None) -> AgentFinding:
     if item is None:
         return AgentFinding(Agent.PART, Subject.PART, "No part was found in the photo. The detector can miss small "
                                                       "parts, so go closer.", MODEL_NAME)
+    if item.foreground:
+        hint = "Category unclear." if item.name == "unclassified object" else f"Possible {item.name}."
+        return AgentFinding(Agent.PART, Subject.PART, f"{hint} Check the outline before continuing.",
+                            "U2-Net + CLIP", item.name, crop=EvidenceCrop.of(item.crop_png))
     name = PART_NAMES[item.name]
     return _seen(Subject.PART, item, name, f"The part looks like a {name}. The name is only a hint.")
 
 
-def _other_parts(number: int, beside_a_tag: bool) -> tuple[AgentFinding, ...]:
+def _other_parts(number: int, beside_a_tag: bool, foreground: bool = False) -> tuple[AgentFinding, ...]:
     if not number:
         return ()
     objects = "1 more object looks like a part" if number == 1 else f"{number} more objects look like parts"
     checked = "one nearest to the tag" if beside_a_tag else "largest one"
+    if foreground:
+        checked = "foreground object"
     return (AgentFinding(Agent.PART, Subject.OTHER_PARTS, f"{objects}. Only the {checked} was checked.", MODEL_NAME,
                          str(number)),)
 
@@ -91,5 +97,6 @@ def _size(check: SizeCheck | None) -> tuple[AgentFinding, ...]:
 def report(reading: PartReading) -> tuple[AgentFinding, ...]:
     """Always the part, the tag and the plate, also when they were not found. The inspector sees them in this order."""
     every_tag_was_read = bool(reading.tags) and not reading.unread_codes
-    return (_part(reading.part), *_other_parts(reading.other_parts, bool(reading.tags)), _tag(reading),
+    foreground = bool(reading.part and reading.part.foreground)
+    return (_part(reading.part), *_other_parts(reading.other_parts, bool(reading.tags), foreground), _tag(reading),
             *_unread_codes(reading), *_size(reading.size), _data_plate(reading.plate, every_tag_was_read))

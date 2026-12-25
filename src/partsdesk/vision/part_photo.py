@@ -10,6 +10,7 @@ import numpy as np
 
 from partsdesk.geometry.base import PartView, PhotoFacts, SizeEstimate, SizeEstimator, SizeUnavailable
 from partsdesk.vision.detector import Detection, PartDetector
+from partsdesk.vision.foreground import Foreground
 from partsdesk.vision.images import decode_image, encode_png, resized
 from partsdesk.vision.prompts import PLATE_NAMES
 from partsdesk.vision.qr import LocatedTag, Point, find_tags
@@ -28,9 +29,10 @@ class SeenObject:
     """Something the detector recognized. The outline is in photo pixels, and drawn around the part on its picture."""
 
     name: str
-    score: float
+    score: float | None
     outline: tuple[Point, ...]
     crop_png: bytes
+    foreground: bool = False
 
 
 @dataclass(frozen=True)
@@ -169,7 +171,9 @@ def _straightened(photo: np.ndarray, tags: tuple[LocatedTag, ...]) -> bytes | No
 
 
 class PartPhotoReader:
-    def __init__(self, detector: PartDetector, estimator: SizeEstimator | None = None) -> None:
+    def __init__(self, detector: PartDetector, estimator: SizeEstimator | None = None,
+                 foreground: Foreground | None = None) -> None:
+        self._foreground = foreground
         self._detector, self._estimator = detector, estimator
 
     def __call__(self, data: bytes, facts: PhotoFacts = PhotoFacts()) -> PartReading:
@@ -182,6 +186,18 @@ class PartPhotoReader:
         parts, tags = _distinct(without_tags(seen.parts), canvas), _one_of_each(codes.tags)
         ordered = canvas.nearest_first(parts, tags) if tags else canvas.largest_first(parts)
         part = _first(ordered, lambda item: _drawn_on(photo, item.outline, (item.outline,)))
+        if self._foreground and not tags and not codes.unread:
+            result = self._foreground.find(photo)
+            if result is not None:
+                edge, family = result
+                outline = tuple(map(tuple, edge.tolist()))
+                # Require independent evidence of a part. Saliency alone also outlines people and paper.
+                if family or any(max(canvas.share(item.outline, outline), canvas.share(outline, item.outline))
+                                 > MOSTLY for item in parts):
+                    part = SeenObject(family or "unclassified object", None, outline,
+                                      _drawn_on(photo, outline, (outline,)), True)
+                    parts = tuple(item for item in parts if canvas.share(item.outline, outline) <= MOSTLY)
+                    parts = (part, *parts)
         plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))
         return PartReading(part, max(len(parts) - 1, 0), plate, tags,
                            _straightened(photo, tags), len(codes.unread), _unread(photo, codes.unread),
