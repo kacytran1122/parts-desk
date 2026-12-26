@@ -312,3 +312,20 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
 .lookup { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .lookup input { flex: 1; min-width: 0; width: 0; padding: 10px; font-size: 16px; }
 .lookup button { flex: none; }
+
+.object-review .family-label { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; color: var(--faded); }
+.object-review h3 { font-size: clamp(24px, 3vw, 32px); line-height: 1.15; margin-block: 4px 8px; }
+.object-review .part-preview { padding: 16px; }
+.object-review .buttons { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; }
+.object-review .catalog-spec dl > div { display: grid; grid-template-columns: 40% 1fr; gap: 8px; align-items: baseline; }
+@media(min-width: 780px) {
+  .object-review .part-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 24px; }
+  .object-review .part-preview .picture img { height: 320px; }
+}
+@media(max-width: 640px) {
+  .object-review .part-preview { padding: 10px; }
+  .object-review .buttons { grid-template-columns: 1fr auto; }
+  .object-review #new { grid-column: 1 / -1; }
+  .object-review .part-preview .picture img { max-height: 28dvh; }
+  .object-review .buttons button { padding-inline: 10px; font-size: 14px; }
+}

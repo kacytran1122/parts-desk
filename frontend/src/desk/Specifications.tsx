@@ -51,12 +51,12 @@ export function Specifications({ part }: { part: Capture }) {
 
   return (
     <>
-      {advice && <p className="sub">{advice.claim}</p>}
+      {advice && <p className="sub">{!advice.value ? "Try a closer side view." : advice.claim.includes("disagree") ? "Catalog differs. Check the nameplate." : "Check the nameplate or add a tag."}</p>}
       {url && example?.value && source.test(url) && (
         <details className="fold">
           <summary>{original ? "Source photo · catalog specs" : "Similar part · catalog specs"}</summary>
-          <p className="sub">{original ? "This file matches the published photo. These specs describe the pictured item." :
-            "These values belong to the example. Your part is unverified."}</p>
+          <p className="sub">{original ? "Specifications for this published photo." :
+            "Example only. Verify your part separately."}</p>
           <Details entry={{ url, title: example.value, fields }} />
         </details>
       )}

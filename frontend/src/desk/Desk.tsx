@@ -85,9 +85,8 @@ function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
     const object = staged?.find((entry) => entry.kind === "part");
     if (object && stage === "awaiting_tag" && !pending && extra !== "tag") {
       return <section id="review" tabIndex={-1} className="panel review-sheet object-review">
-        <h2>Part review</h2>
+        <div className="bar"><h2>Part review</h2><span className="tone" data-tone="warn">ID unverified</span></div>
         <OutlineReview part={object} />
-        <p className="sub">No tag detected. Part and serial numbers are unverified.</p>
         <div className="buttons">
           <Action id="new" onPress={sheet.startOver}>Scan another part</Action>
           <Action id="export" quiet onPress={sheet.exportReport}>Export visual report</Action>

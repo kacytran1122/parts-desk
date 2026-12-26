@@ -50,7 +50,7 @@ class FamilyAgent:
 
 
 class TunedEncoder:
-    """Complete the last attention and feed-forward block on the scene's image tokens."""
+    """Complete the final two attention and feed-forward blocks on the scene's image tokens."""
 
     def __init__(self, folder: Path):
         self.classes = json.loads((folder / "encoder.json").read_text(encoding="utf-8"))
@@ -140,10 +140,10 @@ class VisualPlanner:
             # Prefer the adapted encoder on decisive margins. Keep crop evidence for close calls.
             if tuned.strength >= .48 and tuned.margin >= .16 or tuned.family == nearby.family and tuned.strength >= .35:
                 model = tuned
-                source = "Fine-tuned CLIP encoder"
+                source = "Two-block CLIP encoder"
             elif tuned.family == model.family and tuned.strength >= .25:
                 model = Vote(model.family, max(model.strength, tuned.strength), max(model.margin, tuned.margin))
-                source = "Fine-tuned CLIP + mechanical expert"
+                source = "Two-block CLIP + mechanical expert"
         evidence = [
             AgentFinding(Agent.FAMILY, Subject.FAMILY, "Proposed family from the image.",
                          source, model.family, confidence=model.strength),

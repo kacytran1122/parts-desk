@@ -20,7 +20,7 @@ export function OutlineReview({ part }: { part: Capture }) {
   return (
     <div className="part-preview">
       {finding?.has_crop && <Picture captureId={part.id} subject="part" title="Part outline" description={finding.claim} />}
-      <div><h3>{finding?.value ?? "No outline found"}</h3>
+      <div>{finding?.source === "Visual review" && <span className="family-label">Suggested family</span>}<h3>{finding?.value === "unclassified object" ? "Unknown part" : finding?.value ?? "No outline found"}</h3>
         {title && record?.startsWith("https://n2t.net/ark:/65665/") ? (
           <details className="fold">
             <summary>Similar museum part</summary>

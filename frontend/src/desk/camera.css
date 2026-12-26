@@ -130,3 +130,7 @@
 @media (max-width: 960px) {
   .finder:has(.trouble) .outline { height: 58%; }
 }
+
+.finder:has(.trouble) #upload { color: white; background: var(--signal); border-color: var(--signal-low); }
+.finder:has(.trouble) #sample { color: var(--ink); background: var(--well); border-color: var(--edge); }
+.finder[data-look="reading"] .finder-hand { visibility: hidden; }

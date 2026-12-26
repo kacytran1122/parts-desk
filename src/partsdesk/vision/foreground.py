@@ -92,6 +92,8 @@ class Foreground:
         options.enable_cpu_mem_arena = False
         self.segment = ort.InferenceSession(str(folder / "u2.onnx"), options, providers=["CPUExecutionProvider"])
         self.clip = ort.InferenceSession(str(folder / "vision.onnx"), options, providers=["CPUExecutionProvider"])
+        tap = "/vision_model/encoder/layers.9/Add_1_output_0"
+        self.outputs = ["image_embeds"] + ([tap] if tap in {v.name for v in self.clip.get_outputs()} else [])
         self.index = None if building else VisualPlanner(Path(__file__).parent)
         with np.load(Path(__file__).with_name("families.npz")) as data:
             self.names, self.vectors = data["names"], data["vectors"]
@@ -110,7 +112,7 @@ class Foreground:
 
     def encode(self, photo: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
         pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
-        vector, *hidden = self.clip.run(None, {"pixel_values": pixels})
+        vector, *hidden = self.clip.run(self.outputs, {"pixel_values": pixels})
         vector = vector[0]
         return vector / max(np.linalg.norm(vector), 1e-8), hidden[0] if hidden else None
 
