@@ -213,10 +213,10 @@ class PartPhotoReader:
         if self._foreground and not tags and not codes.unread:
             result = self._foreground.find(photo)
             if result is not None:
-                edge, family, vector = result
-                if self._foreground.index and vector is not None:
+                edge, family, (vector, tokens) = result
+                if self._foreground.index:
                     detail = self._foreground.detail(photo, edge)
-                    review = self._foreground.index.review(vector, self._foreground.embed(detail))
+                    review = self._foreground.index.review(vector, self._foreground.embed(detail), tokens)
                 outline = tuple(map(tuple, edge.tolist()))
                 # Require independent evidence of a part. Saliency alone also outlines people and paper.
                 supported = family or (review and review.family) or any(
@@ -235,7 +235,8 @@ class PartPhotoReader:
                     and self._foreground and self._foreground.index):
                 # A detector box is enough for a second view when saliency has no usable edge.
                 detail = self._foreground.detail(photo, np.array(part.outline))
-                review = self._foreground.index.review(self._foreground.embed(photo), self._foreground.embed(detail))
+                vector, tokens = self._foreground.encode(photo)
+                review = self._foreground.index.review(vector, self._foreground.embed(detail), tokens)
         if part and review:
             part = replace(part, review=review)
         plate = _first(without_tags(seen.plates), lambda item: _crop(photo, item.box))

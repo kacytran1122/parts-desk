@@ -26,6 +26,8 @@ FROM base AS foreground
 WORKDIR /weights
 ADD --checksum=sha256:309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx u2.onnx
 ADD --checksum=sha256:583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299 https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx vision.onnx
+COPY scripts/expose_tokens.py /build/expose_tokens.py
+RUN uv run --no-project --with onnx==1.24.0 python /build/expose_tokens.py vision.onnx
 RUN chmod 644 *.onnx
 
 FROM base

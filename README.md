@@ -100,20 +100,26 @@ Choose a photo or select one frame of a video. The browser sends just that frame
 
 The [visual planner](src/partsdesk/agents/visual.py) coordinates several CPU agents in the same process. They pass typed findings to the part agent and keep the evidence in the visual report.
 
-1. The family agent combines CLIP features from the whole image and a close crop. A neural classifier proposes a family and applies a mechanical specialist when relevant.
+1. The family agent runs a fine-tuned CLIP image encoder on the full scene. A second classifier combines the original scene embedding with a close crop and can call a mechanical specialist when the encoder is uncertain.
 2. The gallery agent independently searches over 10,000 photo embeddings. The nearest seven distinct catalog records vote once per record, even when an item has multiple photos.
 3. On disagreement or a narrow margin the planner searches again using the close crop. The visual reviewer checks support, can abstain, and suggests a closer view or a tag. A strong classifier can override the gallery. In that case Review flags the disagreement.
 4. The catalog agent retrieves published fields only for a sufficiently similar example in the chosen family. Separately, [file attribution](src/partsdesk/agents/provenance.py) checks whether the original upload is byte-identical to a known catalog photo after classification. The source photo record takes precedence over a comparison in the UI. Neither record supplies an inspection identifier.
 
 The photo index contains CLIP vectors and source metadata from the [Smithsonian](https://github.com/Smithsonian/OpenAccess), [BAS Part Sales](https://baspartsales.com/), [Global Aircraft Industries](https://www.globalparts.com/) and [Safe Skies Aviation](https://safeskiesparts.com/). Supplier labels and fields were extracted automatically and can be incomplete or incorrect. A source record describes one item. It does not prove compatibility or condition. Verify against the manufacturer's documentation. Catalog content remains subject to its source terms.
 
-[GPU training](scripts/train_mechanical.py) uses frozen CLIP embeddings, a shared 384-unit hidden layer and two classification heads. One predicts all 63 families. A second learns to distinguish 29 mechanical families and an outside group. When the specialist selects a mechanical group, its scores adjust the ranking of mechanical alternatives. Scores are used for routing and abstention, never as calibrated probabilities. The [previous linear classifier](scripts/train_catalog.py) is retained for comparison.
+[Encoder training](scripts/train_encoder.py) starts from the pinned CLIP ViT-B/32 vision weights. It freezes the first eleven blocks and fine-tunes the last block's query, key, value, attention output, feed-forward layers and normalization along with the family classifier. The original CLIP branch stays intact for gallery retrieval and the [dual-head fallback](scripts/train_mechanical.py). Both branches share the frozen prefix. Scores guide routing and abstention and are uncalibrated.
 
-The training archive contains normalized image vectors, labels and separately weighted review features. The 370 prior images are supervised examples. Replaying them measures regression. For a separate evaluation we held back 100 new Rocky Mountain Air Parts photos spanning 12 families and screened training and gallery photos for duplicates. Training includes other listings from this supplier. This is a same-supplier test and does not establish transfer to shop-floor photos.
+Training used 14,979 reference images including 2,398 additional supplier images, plus 470 supervised review photos sampled five times per epoch. A rerun of those 470 measures regression. The separate 100-photo test uses distinct BAS and Safe Skies listings across 12 families. Records, file digests and normalized 32 × 32 grayscale correlations screen for overlap. Supplier backgrounds and similar part models can recur. This test measures catalog family suggestions only.
 
-To retrain with PyTorch and NumPy installed, run `python scripts/train_mechanical.py training.npz src/partsdesk/vision/mechanical.npz mps` on an Apple GPU. The final argument can also be `cuda` or `cpu`. Pass an optional fold count to train separate models for cross-validation. Production loads only NumPy arrays. The GPU and PyTorch are only needed for the selected training setup.
+To reproduce with the pinned Docker vision model, local training files named by SHA-256 and a JSON manifest with `sha256`, `label` and optional supervised `case`, use the project environment with ONNX, NumPy and PyTorch installed. The GPU run used Apple Metal. CUDA is also supported.
 
-The active model uses `mechanical.npz`, `catalog.npz` and `catalog.json` in `src/partsdesk/vision`. The Docker build supplies the required foreground models. For local visual recognition place the same two ONNX files next to the detector under `foreground/`.
+```sh
+python scripts/expose_tokens.py foreground/vision.onnx
+PYTHONPATH=src python scripts/cache_tokens.py foreground/vision.onnx training.json images training.npz
+python scripts/train_encoder.py foreground/vision.onnx training.npz src/partsdesk/vision/encoder.onnx mps
+```
+
+The active model uses `encoder.onnx`, `encoder.json`, `mechanical.npz`, `catalog.npz` and `catalog.json` in `src/partsdesk/vision`. The Docker build supplies the required foreground models. For local visual recognition place the same two ONNX files next to the detector under `foreground/` and run the token exposure step above. An unmodified CLIP file only enables the fallback classifier.
 
 ## Architecture
 

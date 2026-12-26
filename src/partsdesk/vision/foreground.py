@@ -106,19 +106,23 @@ class Foreground:
         return photo[y:bottom, x:right]
 
     def embed(self, photo: np.ndarray) -> np.ndarray:
-        pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
-        vector = self.clip.run(["image_embeds"], {"pixel_values": pixels})[0][0]
-        return vector / max(np.linalg.norm(vector), 1e-8)
+        return self.encode(photo)[0]
 
-    def find(self, photo: np.ndarray) -> tuple[np.ndarray, str | None, np.ndarray | None] | None:
+    def encode(self, photo: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+        pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
+        vector, *hidden = self.clip.run(None, {"pixel_values": pixels})
+        vector = vector[0]
+        return vector / max(np.linalg.norm(vector), 1e-8), hidden[0] if hidden else None
+
+    def find(self, photo: np.ndarray) -> tuple[np.ndarray, str | None, tuple[np.ndarray, np.ndarray | None]] | None:
         h, w = photo.shape[:2]
         frame = cv2.resize(photo, (320, 320), interpolation=cv2.INTER_AREA)
         specimen = _specimen(frame)
         if specimen is not None:
-            return specimen * (w / 320, h / 320), "test specimen", self.embed(photo)
+            return specimen * (w / 320, h / 320), "test specimen", self.encode(photo)
 
-        vector = self.embed(photo)
-        family = _family(self.names, self.vectors @ vector)
+        features = self.encode(photo)
+        family = _family(self.names, self.vectors @ features[0])
         engine = family == "aircraft engine or component"
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         # Change the view before inference so a bench or rail is less likely to join a long engine.
@@ -143,5 +147,5 @@ class Foreground:
         if engine:
             rim = _rim(photo, edge)
             if rim is not edge:
-                return rim, "rotor", vector
-        return edge, family, vector
+                return rim, "rotor", features
+        return edge, family, features

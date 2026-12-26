@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import onnxruntime as ort
 
 from partsdesk.agents.finding import Agent, AgentFinding, Subject
 
@@ -46,6 +47,24 @@ class FamilyAgent:
         scores = weights / weights.sum()
         top, second = scores.argsort()[-2:][::-1]
         return Vote(self.classes[top], float(scores[top]), float(scores[top] - scores[second]))
+
+
+class TunedEncoder:
+    """Complete the last attention and feed-forward block on the scene's image tokens."""
+
+    def __init__(self, folder: Path):
+        self.classes = json.loads((folder / "encoder.json").read_text(encoding="utf-8"))
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        options.enable_cpu_mem_arena = False
+        self.model = ort.InferenceSession(str(folder / "encoder.onnx"), options, providers=["CPUExecutionProvider"])
+
+    def predict(self, tokens: np.ndarray) -> Vote:
+        logits = self.model.run(["logits"], {"tokens": tokens})[0][0]
+        weights = np.exp((logits - logits.max()) / 1.35)
+        scores = weights / weights.sum()
+        first, second = scores.argsort()[-2:][::-1]
+        return Vote(self.classes[first], float(scores[first]), float(scores[first] - scores[second]))
 
 
 class GalleryAgent:
@@ -109,14 +128,25 @@ class VisualPlanner:
         with np.load(folder / "catalog.npz", allow_pickle=False) as model:
             self.gallery = GalleryAgent(model, catalog["records"])
         self.classifier = FamilyAgent(folder / "mechanical.npz")
+        self.encoder = TunedEncoder(folder)
         self.catalog = CatalogAgent(catalog["entries"])
 
-    def review(self, scene: np.ndarray, detail: np.ndarray) -> Review:
+    def review(self, scene: np.ndarray, detail: np.ndarray, tokens: np.ndarray | None = None) -> Review:
         model = self.classifier.predict(scene, detail)
         nearby, best = self.gallery.search(scene)
+        tuned = self.encoder.predict(tokens) if tokens is not None else None
+        source = "CLIP + mechanical expert"
+        if tuned:
+            # Prefer the adapted encoder on decisive margins. Keep crop evidence for close calls.
+            if tuned.strength >= .48 and tuned.margin >= .16 or tuned.family == nearby.family and tuned.strength >= .35:
+                model = tuned
+                source = "Fine-tuned CLIP encoder"
+            elif tuned.family == model.family and tuned.strength >= .25:
+                model = Vote(model.family, max(model.strength, tuned.strength), max(model.margin, tuned.margin))
+                source = "Fine-tuned CLIP + mechanical expert"
         evidence = [
-            AgentFinding(Agent.FAMILY, Subject.FAMILY, "Proposed family from the photo and crop.",
-                         "CLIP + mechanical expert", model.family),
+            AgentFinding(Agent.FAMILY, Subject.FAMILY, "Proposed family from the image.",
+                         source, model.family, confidence=model.strength),
             AgentFinding(Agent.GALLERY, Subject.NEIGHBORS, "Most common family among seven distinct catalog items.",
                          "CLIP similarity", nearby.family),
         ]

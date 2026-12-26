@@ -101,3 +101,25 @@ def test_expert_reranks_only_when_it_recognizes_a_mechanical_family():
     assert model.predict(model.center, model.center).family == np.array(model.classes)[model.focus][0]
     model.offset[-1] = 10
     assert model.predict(model.center, model.center).family == "instrument"
+
+
+def test_tuned_encoder_runs_on_patch_tokens():
+    encoder = visual.TunedEncoder(ROOT)
+    vote = encoder.predict(np.zeros((1, 50, 768), dtype=np.float32))
+    assert vote.family in encoder.classes
+    assert 0 <= vote.margin <= vote.strength <= 1
+
+
+def test_encoder_override_requires_in_domain_evidence():
+    planner = visual.VisualPlanner(ROOT)
+    planner.classifier.predict = lambda *_: visual.Vote("motor", .8, .6)
+    planner.encoder.predict = lambda _: visual.Vote("valve", .92, .85)
+    scene = np.zeros(512)
+    tokens = np.zeros((1, 50, 768))
+    assert planner.review(scene, scene, tokens).family is None
+    planner.gallery.search = lambda _: (visual.Vote("motor", .8, 3), {"motor": (.8, "unused")})
+    review = planner.review(scene, scene, tokens)
+    assert review.family == "valve"
+    assert review.findings[0].source == "Fine-tuned CLIP encoder"
+    assert "disagree" in review.findings[-1].claim
+    assert not any(f.subject == Subject.EXAMPLE for f in review.findings)
