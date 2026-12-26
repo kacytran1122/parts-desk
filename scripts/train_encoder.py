@@ -1,4 +1,4 @@
-"""Tune the last three CLIP image transformer blocks using cached outputs of the frozen prefix."""
+"""Tune the last four CLIP image transformer blocks using cached outputs of the frozen prefix."""
 
 import json
 import sys
@@ -65,13 +65,14 @@ class Encoder(nn.Module):
         super().__init__()
         graph = onnx.load(source).graph
         weights = {t.name: torch.tensor(onnx.numpy_helper.to_array(t)) for t in graph.initializer}
+        self.entry = Block(graph, weights, 8)
         self.first = Block(graph, weights, 9)
         self.early = Block(graph, weights, 10)
         self.last = Block(graph, weights, 11)
         self.head = nn.Linear(768, count)
 
     def forward(self, tokens):
-        return self.head(self.last(self.early(self.first(tokens))))
+        return self.head(self.last(self.early(self.first(self.entry(tokens)))))
 
 
 def train(source, dataset, destination, device):
@@ -89,6 +90,7 @@ def train(source, dataset, destination, device):
     if len(x) != len(y) or not len(review):
         raise ValueError("Expected aligned image tokens, family labels and review flags")
     model = Encoder(source, len(classes)).to(device)
+    entry_weights = model.entry.key.weight.detach().clone()
     first_weights = model.first.key.weight.detach().clone()
     initial = model.early.key.weight.detach().clone()
     start = model.last.key.weight.detach().clone()
@@ -134,6 +136,7 @@ def train(source, dataset, destination, device):
                 round(correct / len(ids), 4),
                 int((scores.argmax(1) == y[review]).sum()),
                 round(float(conf.min()), 4),
+                float((model.entry.key.weight - entry_weights).norm()),
                 float((model.first.key.weight - first_weights).norm()),
                 float((model.early.key.weight - initial).norm()),
                 float((model.last.key.weight - start).norm()),
@@ -151,6 +154,20 @@ def train(source, dataset, destination, device):
         input_names=["tokens"],
         output_names=["logits"],
     )
+    # Store large matrices at half precision, keeping float32 computation on the CPU.
+    exported = onnx.load(destination)
+    casts = []
+    for tensor in exported.graph.initializer:
+        if len(tensor.dims) != 2 or tensor.data_type != onnx.TensorProto.FLOAT:
+            continue
+        name = tensor.name
+        compact = onnx.numpy_helper.to_array(tensor).astype(np.float16)
+        tensor.CopyFrom(onnx.numpy_helper.from_array(compact, name + "_fp16"))
+        casts.append(onnx.helper.make_node("Cast", [tensor.name], [name], to=onnx.TensorProto.FLOAT))
+    for node in reversed(casts):
+        exported.graph.node.insert(0, node)
+    onnx.checker.check_model(exported)
+    onnx.save(exported, destination)
     Path(destination).with_suffix(".json").write_text(json.dumps(classes.tolist()) + "\n")
 
 
