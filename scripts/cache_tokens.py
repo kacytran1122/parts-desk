@@ -28,7 +28,7 @@ def cache(model, manifest, images, output):
             raise ValueError(f"Unexpected input at row {index}")
         photo = decode_image(data) if "case" in row else cv2.imdecode(np.frombuffer(data, np.uint8), 1)
         pixels = _input(photo, 224, (0.48145, 0.45783, 0.40821), (0.26863, 0.2613, 0.27578))
-        tokens[index] = runner.run(["/vision_model/encoder/layers.6/Add_1_output_0"], {"pixel_values": pixels})[0][0]
+        tokens[index] = runner.run(["/vision_model/encoder/layers.5/Add_1_output_0"], {"pixel_values": pixels})[0][0]
     tokens.flush()
     np.savez(output, labels=[r["label"] for r in rows], review=["case" in r for r in rows])
 

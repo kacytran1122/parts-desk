@@ -120,6 +120,6 @@ def test_encoder_override_requires_in_domain_evidence():
     planner.gallery.search = lambda _: (visual.Vote("motor", .8, 3), {"motor": (.8, "unused")})
     review = planner.review(scene, scene, tokens)
     assert review.family == "valve"
-    assert review.findings[0].source == "Five-block CLIP encoder"
+    assert review.findings[0].source == "Six-block CLIP encoder"
     assert "disagree" in review.findings[-1].claim
     assert not any(f.subject == Subject.EXAMPLE for f in review.findings)

@@ -1,10 +1,10 @@
-"""Keep the original gallery output and expose the input to CLIP's last five transformer blocks."""
+"""Keep the original gallery output and expose the input to CLIP's last six transformer blocks."""
 
 import sys
 
 import onnx
 
-name = "/vision_model/encoder/layers.6/Add_1_output_0"
+name = "/vision_model/encoder/layers.5/Add_1_output_0"
 model = onnx.load(sys.argv[1])
 if name not in {output.name for output in model.graph.output}:
     model.graph.output.append(onnx.helper.make_tensor_value_info(name, onnx.TensorProto.FLOAT, [1, 50, 768]))
