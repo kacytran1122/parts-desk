@@ -6,7 +6,7 @@ It is a training tool with fictional records. It never approves a part. It colle
 
 **[Try the demo in your browser](https://partdesk.pages.dev)**, without signing in.
 
-[What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [The six layers](#the-six-layers) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md)
+[What it checks](#what-it-checks) · [Try it](#try-it) · [Architecture](#architecture) · [The six layers](#the-six-layers) · [Rough size](#rough-size) · [Deploy](#deploy) · [Tests](#tests) · [Security](#security) · [Licenses](#licenses) · [Technical plan](docs/technical-plan.md) · [Proposed after-flight comparison](docs/after-flight-comparison.md)
 
 ## What it checks
 
@@ -107,11 +107,11 @@ The [visual planner](src/partsdesk/agents/visual.py) coordinates several CPU age
 
 The photo index contains CLIP vectors and source metadata from the [Smithsonian](https://github.com/Smithsonian/OpenAccess), [BAS Part Sales](https://baspartsales.com/), [Global Aircraft Industries](https://www.globalparts.com/) and [Safe Skies Aviation](https://safeskiesparts.com/). Supplier labels and fields were extracted automatically and can be incomplete or incorrect. A source record describes one item. It does not prove compatibility or condition. Verify against the manufacturer's documentation. Catalog content remains subject to its source terms.
 
-[Encoder training](scripts/train_encoder.py) starts from the pinned CLIP ViT-B/32 vision weights. It freezes the first eight blocks and fine-tunes the final four blocks’ query, key, value, attention output, feed-forward layers and normalization along with the family classifier. The original CLIP branch stays intact for gallery retrieval and the [dual-head fallback](scripts/train_mechanical.py). Both branches share the frozen prefix. Scores guide routing and abstention and are uncalibrated.
+[Encoder training](scripts/train_encoder.py) starts from the pinned CLIP ViT-B/32 vision weights. It freezes the first seven blocks and fine-tunes the final five blocks’ query, key, value, attention output, feed-forward layers and normalization along with the family classifier. The original CLIP branch stays intact for gallery retrieval and the [dual-head fallback](scripts/train_mechanical.py). Both branches share the frozen prefix. Scores guide routing and abstention and are uncalibrated.
 
-Training used 20,915 reference photos plus 770 supervised examples sampled five times per epoch. We added 1,793 supplier photos including 195 magneto views from 28 [Flying Colors Air Parts](https://flyingcolorsairparts.com/) listings. Several views can show the same part. Magneto references receive a second pass each epoch. The older retrieval gallery and fallback weights remain unchanged. The export stores matrix weights in half precision and casts them to float32 for CPU inference.
+Training used 22,702 reference photos plus 870 supervised examples sampled five times per epoch. We added 782 additional motor photos and 1,005 additional actuator photos. Several views can show the same part. Magneto references receive a second pass each epoch. The older retrieval gallery and fallback weights remain unchanged. The export stores matrix weights in half precision and casts them to float32 for CPU inference.
 
-Replaying the 770 supervised examples measures regression. We reserved 90 BAS listings and 10 Flying Colors Air Parts listings for evaluation, including eight motors and ten magnetos. Screening includes source records, file digests and normalized grayscale correlation at 32 × 32. Related models and backgrounds can recur. Scores measure catalog family suggestions only.
+Replaying the 870 supervised examples measures regression. We reserved 65 BAS and 35 [Flying Colors Air Parts](https://flyingcolorsairparts.com/) listings, including 15 motors and 35 actuators. Screening includes source records, file digests and normalized grayscale correlation at 32 × 32. Related models and backgrounds can recur. Scores measure catalog family suggestions only.
 
 To reproduce with the pinned Docker vision model, local training files named by SHA-256 and a JSON manifest with `sha256`, `label` and optional supervised `case`, use the project environment with ONNX, NumPy and PyTorch installed. The GPU run used Apple Metal. CUDA is also supported.
 

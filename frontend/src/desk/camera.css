@@ -134,3 +134,23 @@
 .finder:has(.trouble) #upload { color: white; background: var(--signal); border-color: var(--signal-low); }
 .finder:has(.trouble) #sample { color: var(--ink); background: var(--well); border-color: var(--edge); }
 .finder[data-look="reading"] .finder-hand { visibility: hidden; }
+
+/* Without a live feed, put upload first and avoid an empty viewfinder. */
+.finder[data-quick]:has(.trouble) {
+  display: flex; flex-direction: column; gap: 18px; min-height: 0; height: auto;
+  max-width: 640px; margin: 20px auto; padding: clamp(16px, 4vw, 36px); background: var(--sheet);
+}
+.finder[data-quick]:has(.trouble) :is(.finder-head, .finder-hand, .finder-aim) {
+  width: 100%; background: none; padding: 0; grid-template-columns: 1fr;
+}
+.finder[data-quick]:has(.trouble) .finder-view { display: none; }
+.finder[data-quick]:has(.trouble) .finder-aim { order: 3; }
+.finder[data-quick]:has(.trouble) .trouble {
+  background: var(--well); padding: 14px; border-radius: 14px; text-align: left;
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;
+}
+.finder[data-quick] .trouble .cta-quiet { margin: 0; grid-area: 1 / 2 / 3; align-self: center; }
+.finder[data-quick] .trouble b { font-size: 15px; }
+.finder[data-quick] .trouble p { font-size: 13px; }
+.finder[data-quick]:has(.trouble) .finder-hand > button { flex-direction: row; gap: 8px; font-size: 15px; min-height: 46px; }
+#desk:has(.finder[data-quick] .trouble) .desk-foot { max-width: 640px; margin-inline: auto; }

@@ -1,4 +1,4 @@
-"""Tune the last four CLIP image transformer blocks using cached outputs of the frozen prefix."""
+"""Tune the last five CLIP image transformer blocks using cached outputs of the frozen prefix."""
 
 import json
 import sys
@@ -65,6 +65,7 @@ class Encoder(nn.Module):
         super().__init__()
         graph = onnx.load(source).graph
         weights = {t.name: torch.tensor(onnx.numpy_helper.to_array(t)) for t in graph.initializer}
+        self.lower = Block(graph, weights, 7)
         self.entry = Block(graph, weights, 8)
         self.first = Block(graph, weights, 9)
         self.early = Block(graph, weights, 10)
@@ -72,7 +73,7 @@ class Encoder(nn.Module):
         self.head = nn.Linear(768, count)
 
     def forward(self, tokens):
-        return self.head(self.last(self.early(self.first(self.entry(tokens)))))
+        return self.head(self.last(self.early(self.first(self.entry(self.lower(tokens))))))
 
 
 def train(source, dataset, destination, device):
@@ -90,6 +91,7 @@ def train(source, dataset, destination, device):
     if len(x) != len(y) or not len(review):
         raise ValueError("Expected aligned image tokens, family labels and review flags")
     model = Encoder(source, len(classes)).to(device)
+    lower_weights = model.lower.key.weight.detach().clone()
     entry_weights = model.entry.key.weight.detach().clone()
     first_weights = model.first.key.weight.detach().clone()
     initial = model.early.key.weight.detach().clone()
@@ -136,6 +138,7 @@ def train(source, dataset, destination, device):
                 round(correct / len(ids), 4),
                 int((scores.argmax(1) == y[review]).sum()),
                 round(float(conf.min()), 4),
+                float((model.lower.key.weight - lower_weights).norm()),
                 float((model.entry.key.weight - entry_weights).norm()),
                 float((model.first.key.weight - first_weights).norm()),
                 float((model.early.key.weight - initial).norm()),

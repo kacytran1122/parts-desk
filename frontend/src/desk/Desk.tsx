@@ -86,7 +86,7 @@ function CaseOnTheDesk({ inspection }: { inspection: Inspection }) {
     if (object && stage === "awaiting_tag" && !pending && extra !== "tag") {
       return <section id="review" tabIndex={-1} className="panel review-sheet object-review">
         <div className="bar"><h2>Part review</h2><span className="tone" data-tone="warn">ID unverified</span></div>
-        <OutlineReview part={object} />
+        <OutlineReview part={object} standalone />
         <div className="buttons">
           <Action id="new" onPress={sheet.startOver}>Scan another part</Action>
           <Action id="export" quiet onPress={sheet.exportReport}>Export visual report</Action>
@@ -147,7 +147,7 @@ function Page({ needsToken, notice }: Pick<Backend, "needsToken" | "notice">) {
       <h1 className="unseen">Inspection worksheet</h1>
       <Status isCameraOpen={subject !== null} />
       <div id="desk" aria-busy={working !== null || undefined}>
-        <Progress inspection={inspection} />
+        {!sheet.quick && <Progress inspection={inspection} />}
         <Finder subject={subject} />
         {inspection && <ErrorBoundary key={inspection.id}><CaseOnTheDesk inspection={inspection} /></ErrorBoundary>}
         <Foot notice={notice} />

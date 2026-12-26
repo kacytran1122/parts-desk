@@ -329,3 +329,16 @@ html:has(.status:not(:empty)) { scroll-padding-top: 180px; }
   .object-review .part-preview .picture img { max-height: 28dvh; }
   .object-review .buttons button { padding-inline: 10px; font-size: 14px; }
 }
+
+.identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.identity > div { padding: 10px 12px; border-radius: 10px; background: var(--sheet); }
+.identity dt, .descriptions dt { font-size: 13px; color: var(--faded); }
+.identity dd, .descriptions dd { margin: 4px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.descriptions { display: grid; gap: 10px; }
+.catalog-spec a { font-weight: 700; line-height: 1.45; }
+.review-sheet > .fold .lookup { margin-top: 8px; }
+.object-review .part-preview:not(:has(.picture)) { grid-template-columns: 1fr; }
+.lookup + p:empty { display: none; }
+.scan-proof { margin-bottom: 14px; }
+.scan-proof p { margin: 4px 0 8px; line-height: 1.5; }
+.part-preview .scan-proof .picture img { height: auto; max-height: 150px; object-fit: contain; }

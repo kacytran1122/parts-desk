@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Capture, Inspection } from "../backends/types";
 import { Action } from "./controls";
 import { Evidence } from "./Evidence";
-import { Specifications } from "./Specifications";
+import { CatalogLookup, Specifications } from "./Specifications";
 import { Picture } from "./Picture";
 import { useSheet } from "./sheet";
 import { label, tone } from "./words";
@@ -14,7 +14,7 @@ const read = (capture?: Capture | null) => {
   return { part: values?.part ?? "", serial: values?.serial ?? "" };
 };
 
-export function OutlineReview({ part }: { part: Capture }) {
+export function OutlineReview({ part, standalone = false }: { part: Capture; standalone?: boolean }) {
   const finding = part.agent_findings?.find((item) => item.subject === "part");
   const [title, record] = finding?.source === "CLIP + Smithsonian" ? finding.text : [];
   return (
@@ -28,7 +28,7 @@ export function OutlineReview({ part }: { part: Capture }) {
             <p className="sub">Visual comparison only. The exact model is unverified.</p>
           </details>
         ) : finding?.source === "Visual review" ? null : <p className="sub">{finding?.has_crop ? "Visual hint only. Check the outline." : "Retake with the part centered."}</p>}
-      <Specifications key={part.id} part={part} />
+      <Specifications key={part.id} part={part} standalone={standalone} />
       </div>
     </div>
   );
@@ -79,6 +79,13 @@ export function Review({ inspection }: { inspection: Inspection }) {
           );
         })}
       </div>
+      {(tag?.raw.description || paper?.raw.description) && (
+        <dl className="descriptions">
+          {tag?.raw.description && <div><dt>Tag description</dt><dd>{tag.raw.description}</dd></div>}
+          {paper?.raw.description && <div><dt>Certificate description</dt><dd>{paper.raw.description}</dd></div>}
+        </dl>
+      )}
+      <CatalogLookup key={left.part + "|" + right.part} initial={left.part === right.part ? left.part : ""} />
       {agreement !== "match" && <p className="attention">{complete ? "Tag and certificate differ." : "Some numbers are missing."}</p>}
       <div className="checkline"><b>Issuer section</b><span className="tone" data-tone={tone(issuer ?? "")}>
         {issuer === "unresolved" ? "Check manually" : label(issuer)}</span></div>
