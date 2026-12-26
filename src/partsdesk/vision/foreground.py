@@ -92,7 +92,7 @@ class Foreground:
         options.enable_cpu_mem_arena = False
         self.segment = ort.InferenceSession(str(folder / "u2.onnx"), options, providers=["CPUExecutionProvider"])
         self.clip = ort.InferenceSession(str(folder / "vision.onnx"), options, providers=["CPUExecutionProvider"])
-        tap = "/vision_model/encoder/layers.9/Add_1_output_0"
+        tap = "/vision_model/encoder/layers.8/Add_1_output_0"
         self.outputs = ["image_embeds"] + ([tap] if tap in {v.name for v in self.clip.get_outputs()} else [])
         self.index = None if building else VisualPlanner(Path(__file__).parent)
         with np.load(Path(__file__).with_name("families.npz")) as data:

@@ -1,4 +1,4 @@
-"""Tune the last two CLIP image transformer blocks using cached outputs of the frozen prefix."""
+"""Tune the last three CLIP image transformer blocks using cached outputs of the frozen prefix."""
 
 import json
 import sys
@@ -65,12 +65,13 @@ class Encoder(nn.Module):
         super().__init__()
         graph = onnx.load(source).graph
         weights = {t.name: torch.tensor(onnx.numpy_helper.to_array(t)) for t in graph.initializer}
+        self.first = Block(graph, weights, 9)
         self.early = Block(graph, weights, 10)
         self.last = Block(graph, weights, 11)
         self.head = nn.Linear(768, count)
 
     def forward(self, tokens):
-        return self.head(self.last(self.early(tokens)))
+        return self.head(self.last(self.early(self.first(tokens))))
 
 
 def train(source, dataset, destination, device):
@@ -88,6 +89,7 @@ def train(source, dataset, destination, device):
     if len(x) != len(y) or not len(review):
         raise ValueError("Expected aligned image tokens, family labels and review flags")
     model = Encoder(source, len(classes)).to(device)
+    first_weights = model.first.key.weight.detach().clone()
     initial = model.early.key.weight.detach().clone()
     start = model.last.key.weight.detach().clone()
     print(
@@ -100,17 +102,19 @@ def train(source, dataset, destination, device):
     )
     trunk = [p for n, p in model.named_parameters() if not n.startswith("head.")]
     optimizer = torch.optim.AdamW(
-        [{"params": trunk, "lr": 0.000023}, {"params": model.head.parameters(), "lr": 0.00065}], weight_decay=0.025
+        [{"params": trunk, "lr": 0.000014}, {"params": model.head.parameters(), "lr": 0.00065}], weight_decay=0.025
     )
     rng = np.random.default_rng(231)
+    # Give scarce magneto references a second pass, without increasing the supervised review weight.
+    rare = np.flatnonzero((data["labels"] == "magneto") & ~data["review"])
     for epoch in range(12):
-        ids = rng.permutation(np.concatenate((np.arange(len(x)), np.tile(review, 4))))
+        ids = rng.permutation(np.concatenate((np.arange(len(x)), rare, np.tile(review, 4))))
         if epoch in (6, 9):
             for group in optimizer.param_groups:
                 group["lr"] *= 0.4
         correct = 0
-        for i in range(0, len(ids), 48):
-            ix = ids[i : i + 48]
+        for i in range(0, len(ids), 32):
+            ix = ids[i : i + 32]
             images = torch.from_numpy(x[ix]).float().to(device)
             target = y[ix].to(device)
             optimizer.zero_grad(set_to_none=True)
@@ -130,6 +134,7 @@ def train(source, dataset, destination, device):
                 round(correct / len(ids), 4),
                 int((scores.argmax(1) == y[review]).sum()),
                 round(float(conf.min()), 4),
+                float((model.first.key.weight - first_weights).norm()),
                 float((model.early.key.weight - initial).norm()),
                 float((model.last.key.weight - start).norm()),
                 torch.mps.driver_allocated_memory() if device == "mps" else 0,
